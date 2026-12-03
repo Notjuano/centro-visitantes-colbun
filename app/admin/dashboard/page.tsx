@@ -6,70 +6,123 @@ import {
   Box,
   Compass,
   ExternalLink,
+  ImagePlus,
   Layers,
+  Link2,
+  Lock,
+  LogOut,
   MapPin,
+  Palette,
   Pencil,
   Plus,
   RotateCcw,
   Search,
+  Settings,
+  Tag,
   Trash2,
+  Volume2,
   X,
 } from "lucide-react";
-import type { CategoriaHito, HitoFeature } from "@/data/hitosAngostura";
+
 import {
-  CATEGORIA_CONFIG,
+  guardarCategorias,
+  guardarConfigMapa,
   guardarHitos,
+  obtenerCategorias,
+  obtenerConfigMapa,
   obtenerHitos,
-  restaurarHitosOriginales,
+  procesarAudioArchivo,
+  procesarImagenArchivo,
+  restaurarTodoOriginal,
+  type CategoriaItem,
+  type ConfigMapa,
+  type HitoExtendido,
+  type ImagenGaleria,
 } from "@/lib/hitosStore";
 
 type SectorHito = "Santa Bárbara" | "Quilaco" | "Confluencia Biobío";
+type TabAdmin = "hitos" | "categorias" | "ajustes";
 
 interface FormularioHitoState {
   id_hito: string;
   titulo: string;
   sector: SectorHito;
-  categoria: CategoriaHito;
+  categoria: string;
   color_hex: string;
   icono: string;
   descripcion_corta: string;
   contenido_didactico: string;
   horario_acceso: string;
+  estado_ruta: string;
   modelo_3d: string;
   longitud: string;
   latitud: string;
+  imagenes: ImagenGaleria[];
+  audio_url: string;
+  audio_titulo: string;
 }
 
-const FORMULARIO_INICIAL: FormularioHitoState = {
-  id_hito: "",
-  titulo: "",
-  sector: "Quilaco",
-  categoria: "Turística",
-  color_hex: CATEGORIA_CONFIG["Turística"].color_hex,
-  icono: "📍",
-  descripcion_corta: "",
-  contenido_didactico: "",
-  horario_acceso: "Martes a Domingo • 09:30 a 18:00 hrs",
-  modelo_3d: "",
-  longitud: "-71.9720",
-  latitud: "-37.7580",
+export default function AdminDashboardPage() {
+  const [tabActiva, setTabActiva] = useState<TabAdmin>("hitos");
+
+  const [hitos, setHitos] = useState<HitoExtendido[]>([]);
+  const [categorias, setCategorias] = useState<CategoriaItem[]>([]);
+  const [configMapa, setConfigMapa] = useState<ConfigMapa>({
+    subtitulo: "Colbún S.A. • Destino Biobío",
+    tituloPrincipal: "Parque Angostura",
+  });
+
+const [autorizado, setAutorizado] = useState(false);
+const [claveInput, setClaveInput] = useState("");
+const [errorClave, setErrorClave] = useState(false);
+
+useEffect(() => {
+  if (typeof window !== "undefined" && window.sessionStorage.getItem("admin_angostura_ok") === "1") {
+    setAutorizado(true);
+  }
+}, []);
+
+const handleLoginAdmin = (e: React.FormEvent) => {
+  e.preventDefault();
+  if (claveInput.trim() === "colbun2026") {
+    window.sessionStorage.setItem("admin_angostura_ok", "1");
+    setAutorizado(true);
+    setErrorClave(false);
+  } else {
+    setErrorClave(true);
+  }
 };
 
-export default function AdminDashboardPage() {
-  const [hitos, setHitos] = useState<HitoFeature[]>([]);
-  const [busqueda, setBusqueda] = useState("");
-  const [filtroCategoria, setFiltroCategoria] = useState<CategoriaHito | "Todas">("Todas");
-  const [filtroSector, setFiltroSector] = useState<SectorHito | "Todos">("Todos");
+const handleCerrarSesion = () => {
+  window.sessionStorage.removeItem("admin_angostura_ok");
+  setAutorizado(false);
+  setClaveInput("");
+};
 
-  // Estado del modal de creación / edición
+  // Filtros de hitos
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroCategoria, setFiltroCategoria] = useState<string>("Todas");
+  const [filtroSector, setFiltroSector] = useState<string>("Todos");
+
+  // Modal Hito
   const [modalAbierto, setModalAbierto] = useState(false);
   const [modoEdicion, setModoEdicion] = useState(false);
-  const [form, setForm] = useState<FormularioHitoState>(FORMULARIO_INICIAL);
+  const [form, setForm] = useState<FormularioHitoState | null>(null);
+  const [subiendoImagen, setSubiendoImagen] = useState(false);
+  const [urlImagenInput, setUrlImagenInput] = useState("");
   const [errorForm, setErrorForm] = useState<string | null>(null);
+
+  // Formulario Nueva Categoría
+  const [nuevaCatNombre, setNuevaCatNombre] = useState("");
+  const [nuevaCatColor, setNuevaCatColor] = useState("#EC4899");
+  const [nuevaCatIcono, setNuevaCatIcono] = useState("✨");
+
   const [mensajeToast, setMensajeToast] = useState<string | null>(null);
 
   useEffect(() => {
     setHitos(obtenerHitos());
+    setCategorias(obtenerCategorias());
+    setConfigMapa(obtenerConfigMapa());
   }, []);
 
   const mostrarNotificacion = (texto: string) => {
@@ -77,19 +130,13 @@ export default function AdminDashboardPage() {
     setTimeout(() => setMensajeToast(null), 3500);
   };
 
-  // Métricas calculadas en tiempo real
   const metricas = useMemo(() => {
     const total = hitos.length;
     const conModelo3D = hitos.filter((h) => Boolean(h.properties.modelo_3d)).length;
-    const porSector = {
-      "Santa Bárbara": hitos.filter((h) => h.properties.sector === "Santa Bárbara").length,
-      Quilaco: hitos.filter((h) => h.properties.sector === "Quilaco").length,
-      "Confluencia Biobío": hitos.filter((h) => h.properties.sector === "Confluencia Biobío").length,
-    };
-    return { total, conModelo3D, porSector };
-  }, [hitos]);
+    const conFotos = hitos.filter((h) => (h.properties.imagenes?.length || 0) > 0).length;
+    return { total, conModelo3D, conFotos, totalCategorias: categorias.length };
+  }, [hitos, categorias]);
 
-  // Filtrado de la tabla
   const hitosFiltrados = useMemo(() => {
     return hitos.filter((h) => {
       const p = h.properties;
@@ -103,18 +150,38 @@ export default function AdminDashboardPage() {
     });
   }, [hitos, busqueda, filtroCategoria, filtroSector]);
 
+  // --- ACCIONES HITOS ---
   const abrirModalCrear = () => {
+    const catDefault = categorias[0] || {
+      nombre: "Turística",
+      color_hex: "#F59E0B",
+      icono: "🏛️",
+    };
     const siguienteNumero = String(hitos.length + 1).padStart(2, "0");
     setForm({
-      ...FORMULARIO_INICIAL,
       id_hito: `hito-${siguienteNumero}`,
+      titulo: "",
+      sector: "Quilaco",
+      categoria: catDefault.nombre,
+      color_hex: catDefault.color_hex,
+      icono: catDefault.icono,
+      descripcion_corta: "",
+      contenido_didactico: "",
+      horario_acceso: "Martes a Domingo • 09:30 a 18:00 hrs",
+      estado_ruta: "Habilitado Todo el Año",
+      modelo_3d: "",
+      longitud: "-71.9720",
+      latitud: "-37.7580",
+      imagenes: [],
+      audio_url: "",
+      audio_titulo: "",
     });
     setModoEdicion(false);
     setErrorForm(null);
     setModalAbierto(true);
   };
 
-  const abrirModalEditar = (feature: HitoFeature) => {
+  const abrirModalEditar = (feature: HitoExtendido) => {
     const p = feature.properties;
     setForm({
       id_hito: p.id_hito,
@@ -126,26 +193,158 @@ export default function AdminDashboardPage() {
       descripcion_corta: p.descripcion_corta,
       contenido_didactico: p.contenido_didactico,
       horario_acceso: p.horario_acceso,
+      estado_ruta: p.estado_ruta || "Habilitado Todo el Año",
       modelo_3d: p.modelo_3d || "",
       longitud: String(feature.geometry.coordinates[0]),
       latitud: String(feature.geometry.coordinates[1]),
+      imagenes: p.imagenes || [],
+      audio_url: p.audio_url || "",
+      audio_titulo: p.audio_titulo || "",
     });
     setModoEdicion(true);
     setErrorForm(null);
     setModalAbierto(true);
   };
 
-  const handleCategoriaChange = (nuevaCat: CategoriaHito) => {
-    setForm((prev) => ({
-      ...prev,
-      categoria: nuevaCat,
-      color_hex: CATEGORIA_CONFIG[nuevaCat].color_hex,
-      icono: modoEdicion ? prev.icono : CATEGORIA_CONFIG[nuevaCat].iconoDefault,
-    }));
+  const handleCategoriaHitoChange = (nombreCategoria: string) => {
+    if (!form) return;
+    const encontrada = categorias.find((c) => c.nombre === nombreCategoria);
+    setForm({
+      ...form,
+      categoria: nombreCategoria,
+      color_hex: encontrada ? encontrada.color_hex : form.color_hex,
+      icono: !modoEdicion && encontrada ? encontrada.icono : form.icono,
+    });
   };
+
+const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!form || !e.target.files) return;
+    const archivos = Array.from(e.target.files);
+    if (form.imagenes.length + archivos.length > 15) {
+      setErrorForm("Puedes adjuntar un máximo de 15 fotografías por hito.");
+      return;
+    }
+
+    setSubiendoImagen(true);
+    setErrorForm(null);
+    try {
+      const procesadas = await Promise.all(archivos.map((file) => procesarImagenArchivo(file)));
+      const nuevas: ImagenGaleria[] = procesadas.map((url, idx) => ({
+        url,
+        titulo: `Fotografía ${String(form.imagenes.length + idx + 1).padStart(2, "0")}`,
+        descripcion: "",
+      }));
+      setForm({
+        ...form,
+        imagenes: [...form.imagenes, ...nuevas].slice(0, 15),
+      });
+    } catch {
+      setErrorForm("No se pudo procesar una de las imágenes. Intenta con JPG o PNG.");
+    } finally {
+      setSubiendoImagen(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleAgregarUrlImagen = () => {
+    if (!form) return;
+    const urlLimpia = urlImagenInput.trim();
+    if (!urlLimpia) return;
+
+    if (form.imagenes.length >= 15) {
+      setErrorForm("Ya alcanzaste el máximo de 15 fotografías por hito.");
+      return;
+    }
+
+    if (
+      !urlLimpia.startsWith("http://") &&
+      !urlLimpia.startsWith("https://") &&
+      !urlLimpia.startsWith("/")
+    ) {
+      setErrorForm("Ingresa un enlace válido que comience con https:// o /");
+      return;
+    }
+
+    setErrorForm(null);
+    setForm({
+      ...form,
+      imagenes: [
+        ...form.imagenes,
+        {
+          url: urlLimpia,
+          titulo: `Fotografía ${String(form.imagenes.length + 1).padStart(2, "0")}`,
+          descripcion: "",
+        },
+      ],
+    });
+    setUrlImagenInput("");
+  };
+
+  const actualizarMetaImagen = (
+    index: number,
+    campo: "titulo" | "descripcion" | "audio_url",
+    valor: string
+  ) => {
+    if (!form) return;
+    const actualizadas = form.imagenes.map((img, i) =>
+      i === index ? { ...img, [campo]: valor } : img
+    );
+    setForm({ ...form, imagenes: actualizadas });
+  };
+
+  const handleSubirAudioImagen = async (
+    index: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await procesarAudioArchivo(file);
+      actualizarMetaImagen(index, "audio_url", dataUrl);
+    } catch (err) {
+      setErrorForm(
+        err instanceof Error ? err.message : "No se pudo cargar el audio de la imagen."
+      );
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const quitarImagen = (indice: number) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      imagenes: form.imagenes.filter((_, i) => i !== indice),
+    });
+  };
+
+  const [subiendoAudio, setSubiendoAudio] = useState(false);
+
+const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  if (!form || !e.target.files?.[0]) return;
+  const archivo = e.target.files[0];
+  setSubiendoAudio(true);
+  setErrorForm(null);
+  try {
+    const dataUrl = await procesarAudioArchivo(archivo);
+    setForm({
+      ...form,
+      audio_url: dataUrl,
+      audio_titulo: form.audio_titulo || archivo.name.replace(/\.[^/.]+$/, ""),
+    });
+  } catch (err) {
+    setErrorForm(
+      err instanceof Error ? err.message : "No se pudo procesar el archivo de audio."
+    );
+  } finally {
+    setSubiendoAudio(false);
+    e.target.value = "";
+  }
+};
 
   const handleGuardarHito = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form) return;
     setErrorForm(null);
 
     const lon = parseFloat(form.longitud);
@@ -163,12 +362,12 @@ export default function AdminDashboardPage() {
 
     if (lon < -72.01 || lon > -71.94 || lat < -37.78 || lat > -37.73) {
       setErrorForm(
-        "Coordenadas fuera del cuadrante visible del Parque Angostura (Lon: -72.00 a -71.95 | Lat: -37.772 a -37.740)."
+        "Coordenadas fuera del área visible del embalse (Lon: -72.00 a -71.95 | Lat: -37.772 a -37.740)."
       );
       return;
     }
 
-    const nuevoFeature: HitoFeature = {
+    const nuevoFeature: HitoExtendido = {
       type: "Feature",
       properties: {
         id_hito: form.id_hito.trim() || `hito-${Date.now()}`,
@@ -180,6 +379,10 @@ export default function AdminDashboardPage() {
         descripcion_corta: form.descripcion_corta.trim(),
         contenido_didactico: form.contenido_didactico.trim(),
         horario_acceso: form.horario_acceso.trim() || "Acceso Libre",
+        estado_ruta: form.estado_ruta.trim() || "Habilitado Todo el Año",
+        imagenes: form.imagenes,
+        audio_url: form.audio_url.trim(),
+        audio_titulo: form.audio_titulo.trim() || "Audioguía del Hito",
         ...(form.modelo_3d.trim() ? { modelo_3d: form.modelo_3d.trim() } : {}),
       },
       geometry: {
@@ -188,20 +391,19 @@ export default function AdminDashboardPage() {
       },
     };
 
-    let listaActualizada: HitoFeature[];
+    let listaActualizada: HitoExtendido[];
     if (modoEdicion) {
       listaActualizada = hitos.map((h) =>
         h.properties.id_hito === nuevoFeature.properties.id_hito ? nuevoFeature : h
       );
       mostrarNotificacion(`Hito "${nuevoFeature.properties.titulo}" actualizado.`);
     } else {
-      const existeId = hitos.some((h) => h.properties.id_hito === nuevoFeature.properties.id_hito);
-      if (existeId) {
-        setErrorForm(`Ya existe un hito con el ID "${nuevoFeature.properties.id_hito}". Cámbialo.`);
+      if (hitos.some((h) => h.properties.id_hito === nuevoFeature.properties.id_hito)) {
+        setErrorForm(`Ya existe un hito con el ID "${nuevoFeature.properties.id_hito}".`);
         return;
       }
       listaActualizada = [...hitos, nuevoFeature];
-      mostrarNotificacion(`Hito "${nuevoFeature.properties.titulo}" creado y sincronizado con el mapa.`);
+      mostrarNotificacion(`Hito "${nuevoFeature.properties.titulo}" creado en el mapa.`);
     }
 
     setHitos(listaActualizada);
@@ -209,64 +411,216 @@ export default function AdminDashboardPage() {
     setModalAbierto(false);
   };
 
-  const handleEliminar = (id: string, titulo: string) => {
-    const confirmacion = window.confirm(`¿Seguro que deseas eliminar el hito "${titulo}"?`);
-    if (!confirmacion) return;
-
+  const handleEliminarHito = (id: string, titulo: string) => {
+    if (!window.confirm(`¿Eliminar el hito "${titulo}"?`)) return;
     const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
     mostrarNotificacion(`Hito "${titulo}" eliminado.`);
   };
 
-  const handleRestaurar = () => {
-    const confirmacion = window.confirm(
-      "¿Restaurar los 12 hitos originales del Parque Angostura? Se perderán los cambios locales."
-    );
-    if (!confirmacion) return;
+  // --- ACCIONES CATEGORÍAS ---
+  const handleCrearCategoria = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nombreLimpio = nuevaCatNombre.trim();
+    if (!nombreLimpio) return;
 
-    const originales = restaurarHitosOriginales();
-    setHitos(originales);
-    mostrarNotificacion("Se restauraron los 12 hitos originales.");
+    if (categorias.some((c) => c.nombre.toLowerCase() === nombreLimpio.toLowerCase())) {
+      mostrarNotificacion("Esa categoría ya existe.");
+      return;
+    }
+
+    const nueva: CategoriaItem = {
+      id: `cat-${Date.now()}`,
+      nombre: nombreLimpio,
+      color_hex: nuevaCatColor,
+      icono: nuevaCatIcono.trim() || "📍",
+    };
+
+    const actualizadas = [...categorias, nueva];
+    setCategorias(actualizadas);
+    guardarCategorias(actualizadas);
+    setNuevaCatNombre("");
+    mostrarNotificacion(`Categoría "${nombreLimpio}" agregada al mapa.`);
   };
+
+  const handleEliminarCategoria = (cat: CategoriaItem) => {
+    if (categorias.length <= 1) {
+      mostrarNotificacion("Debe existir al menos una categoría.");
+      return;
+    }
+    const enUso = hitos.filter((h) => h.properties.categoria === cat.nombre).length;
+    if (enUso > 0) {
+      mostrarNotificacion(`No se puede eliminar: hay ${enUso} hito(s) usando "${cat.nombre}".`);
+      return;
+    }
+    const actualizadas = categorias.filter((c) => c.id !== cat.id);
+    setCategorias(actualizadas);
+    guardarCategorias(actualizadas);
+    mostrarNotificacion(`Categoría "${cat.nombre}" eliminada.`);
+  };
+
+  // --- ACCIONES CONFIGURACIÓN ---
+  const handleGuardarConfiguracion = (e: React.FormEvent) => {
+    e.preventDefault();
+    guardarConfigMapa(configMapa);
+    mostrarNotificacion("Encabezado del mapa actualizado.");
+  };
+
+  const handleRestaurarTodo = () => {
+    if (!window.confirm("¿Restaurar hitos, categorías y ajustes originales de fábrica?")) return;
+    restaurarTodoOriginal();
+    setHitos(obtenerHitos());
+    setCategorias(obtenerCategorias());
+    setConfigMapa(obtenerConfigMapa());
+    mostrarNotificacion("Sistema restaurado a los valores originales.");
+  };
+
+  if (!autorizado) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#090e16] px-4 text-slate-100">
+      <form
+        onSubmit={handleLoginAdmin}
+        className="w-full max-w-md rounded-2xl border border-[#c8aa6e]/40 bg-[#0a111a] p-8 shadow-2xl space-y-5"
+      >
+        <div className="flex flex-col items-center text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#c8aa6e] bg-[#c8aa6e]/15 text-[#c8aa6e] mb-3">
+            <Lock className="h-6 w-6" />
+          </div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#c8aa6e]">
+            Colbún S.A. • Acceso Restringido
+          </p>
+          <h1 className="mt-1 font-serif text-2xl font-bold text-[#f0e6d2]">
+            Backoffice Territorial
+          </h1>
+          <p className="mt-1 text-xs text-slate-400">
+            Ingresa la clave de administrador para gestionar hitos y contenidos del mapa.
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+            Clave de Administrador
+          </label>
+          <input
+            type="password"
+            value={claveInput}
+            onChange={(e) => setClaveInput(e.target.value)}
+            placeholder="••••••••••"
+            className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-4 py-2.5 text-sm text-white focus:border-[#c8aa6e] focus:outline-none"
+            autoFocus
+          />
+          {errorClave && (
+            <p className="mt-1.5 text-xs text-red-400">
+              Clave incorrecta. (Clave demo: colbun2026)
+            </p>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          className="w-full rounded-lg bg-[#c8aa6e] py-2.5 text-sm font-bold uppercase tracking-wider text-[#090e16] hover:bg-[#d8bc82] transition cursor-pointer"
+        >
+          Ingresar al Panel
+        </button>
+
+        <div className="pt-2 text-center border-t border-slate-800">
+          <Link href="/" className="text-xs text-slate-400 hover:text-[#c8aa6e] transition">
+            ← Volver al Mapa Público (Vista Visitante)
+          </Link>
+        </div>
+      </form>
+    </div>
+  );
+}
 
   return (
     <div className="min-h-screen bg-[#090e16] text-slate-100 font-sans">
-      {/* Barra superior */}
+      {/* Header */}
       <header className="border-b border-[#c8aa6e]/30 bg-[#0a111a]/95 sticky top-0 z-20 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-[#c8aa6e]">
-              Colbún S.A. • Backoffice Territorial
+              Colbún S.A. • Panel de Administración Territorial
             </p>
             <h1 className="font-serif text-xl md:text-2xl font-bold text-[#f0e6d2]">
-              Gestión de Hitos — Parque Angostura
+              Backoffice — {configMapa.tituloPrincipal}
             </h1>
           </div>
 
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={handleRestaurar}
+              onClick={handleRestaurarTodo}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:border-[#c8aa6e]/50 hover:text-white transition cursor-pointer"
-              title="Volver a los 12 hitos base"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Restaurar Base
             </button>
 
+            <button
+              type="button"
+              onClick={handleCerrarSesion}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-900/40 transition cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Salir
+            </button>
+
             <Link
               href="/"
-              className="inline-flex items-center gap-2 rounded-lg border border-[#c8aa6e] bg-[#c8aa6e]/15 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#f0e6d2] hover:bg-[#c8aa6e] hover:text-[#090e16] transition"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#c8aa6e] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#090e16] hover:bg-[#d8bc82] transition shadow-lg"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Ver Mapa 3D
+              Abrir Mapa 3D
             </Link>
           </div>
         </div>
+
+        {/* Navegación por Pestañas */}
+        <div className="mx-auto flex max-w-7xl gap-2 px-6 pb-3 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setTabActiva("hitos")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+              tabActiva === "hitos"
+                ? "bg-[#c8aa6e]/20 text-[#f0e6d2] border border-[#c8aa6e]"
+                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+            }`}
+          >
+            <MapPin className="h-4 w-4" />
+            Hitos y Galerías ({hitos.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTabActiva("categorias")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+              tabActiva === "categorias"
+                ? "bg-[#c8aa6e]/20 text-[#f0e6d2] border border-[#c8aa6e]"
+                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+            }`}
+          >
+            <Tag className="h-4 w-4" />
+            Categorías del Mapa ({categorias.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTabActiva("ajustes")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+              tabActiva === "ajustes"
+                ? "bg-[#c8aa6e]/20 text-[#f0e6d2] border border-[#c8aa6e]"
+                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+            }`}
+          >
+            <Settings className="h-4 w-4" />
+            Ajustes Generales
+          </button>
+        </div>
       </header>
 
-      {/* Notificación flotante */}
+      {/* Notificación Toast */}
       {mensajeToast && (
         <div className="fixed bottom-6 right-6 z-50 rounded-xl border border-[#c8aa6e] bg-[#0a111a] px-5 py-3 text-sm font-medium text-[#f0e6d2] shadow-2xl">
           ✓ {mensajeToast}
@@ -275,209 +629,364 @@ export default function AdminDashboardPage() {
 
       <main className="mx-auto max-w-7xl px-6 py-8">
         {/* Tarjetas KPI */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 mb-8">
           <div className="rounded-xl border border-[#c8aa6e]/25 bg-[#0f1724] p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs uppercase tracking-wider text-slate-400">Hitos Activos</span>
               <MapPin className="h-5 w-5 text-[#c8aa6e]" />
             </div>
-            <p className="mt-3 font-serif text-3xl font-bold text-white">{metricas.total}</p>
-            <p className="mt-1 text-xs text-slate-400">Puntos geolocalizados en mapa</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.total}</p>
           </div>
 
           <div className="rounded-xl border border-[#c8aa6e]/25 bg-[#0f1724] p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-slate-400">Con Modelo 3D / AR</span>
+              <span className="text-xs uppercase tracking-wider text-slate-400">Con Fotos Propias</span>
+              <ImagePlus className="h-5 w-5 text-emerald-400" />
+            </div>
+            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.conFotos}</p>
+          </div>
+
+          <div className="rounded-xl border border-[#c8aa6e]/25 bg-[#0f1724] p-5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs uppercase tracking-wider text-slate-400">Con Modelo 3D</span>
               <Box className="h-5 w-5 text-sky-400" />
             </div>
-            <p className="mt-3 font-serif text-3xl font-bold text-white">{metricas.conModelo3D}</p>
-            <p className="mt-1 text-xs text-slate-400">Archivos .glb vinculados</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.conModelo3D}</p>
           </div>
 
           <div className="rounded-xl border border-[#c8aa6e]/25 bg-[#0f1724] p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-slate-400">Sector Santa Bárbara</span>
-              <Compass className="h-5 w-5 text-emerald-400" />
-            </div>
-            <p className="mt-3 font-serif text-3xl font-bold text-white">
-              {metricas.porSector["Santa Bárbara"]}
-            </p>
-            <p className="mt-1 text-xs text-slate-400">Ribera oeste y península</p>
-          </div>
-
-          <div className="rounded-xl border border-[#c8aa6e]/25 bg-[#0f1724] p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-slate-400">Quilaco / Confluencia</span>
+              <span className="text-xs uppercase tracking-wider text-slate-400">Categorías</span>
               <Layers className="h-5 w-5 text-amber-400" />
             </div>
-            <p className="mt-3 font-serif text-3xl font-bold text-white">
-              {metricas.porSector.Quilaco + metricas.porSector["Confluencia Biobío"]}
-            </p>
-            <p className="mt-1 text-xs text-slate-400">
-              {metricas.porSector.Quilaco} Quilaco • {metricas.porSector["Confluencia Biobío"]} Confluencia
-            </p>
+            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.totalCategorias}</p>
           </div>
         </section>
 
-        {/* Barra de acciones y filtros */}
-        <section className="mt-8 flex flex-col gap-4 rounded-xl border border-slate-800 bg-[#0f1724] p-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-1 flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        {/* ========================================================= */}
+        {/* PESTAÑA 1: GESTIÓN DE HITOS E IMÁGENES                    */}
+        {/* ========================================================= */}
+        {tabActiva === "hitos" && (
+          <>
+            <section className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-[#0f1724] p-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-1 flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Buscar hito por nombre, ID o descripción..."
+                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] py-2 pl-9 pr-4 text-sm text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={filtroCategoria}
+                  onChange={(e) => setFiltroCategoria(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-slate-200 focus:border-[#c8aa6e] focus:outline-none"
+                >
+                  <option value="Todas">Todas las categorías</option>
+                  {categorias.map((c) => (
+                    <option key={c.id} value={c.nombre}>
+                      {c.icono} {c.nombre}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={filtroSector}
+                  onChange={(e) => setFiltroSector(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-slate-200 focus:border-[#c8aa6e] focus:outline-none"
+                >
+                  <option value="Todos">Todos los sectores</option>
+                  <option value="Santa Bárbara">Santa Bárbara</option>
+                  <option value="Quilaco">Quilaco</option>
+                  <option value="Confluencia Biobío">Confluencia Biobío</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={abrirModalCrear}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#c8aa6e] px-5 py-2.5 text-sm font-bold text-[#090e16] hover:bg-[#d8bc82] transition cursor-pointer shadow-lg"
+              >
+                <Plus className="h-4 w-4" />
+                Nuevo Hito Territorial
+              </button>
+            </section>
+
+            <section className="mt-6 overflow-hidden rounded-xl border border-slate-800 bg-[#0f1724] shadow-xl">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[880px] text-left text-sm">
+                  <thead className="border-b border-slate-800 bg-[#0a111a] text-xs uppercase tracking-wider text-[#c8aa6e]">
+                    <tr>
+                      <th className="px-4 py-3.5">ID</th>
+                      <th className="px-4 py-3.5">Hito</th>
+                      <th className="px-4 py-3.5">Categoría</th>
+                      <th className="px-4 py-3.5">Sector / Estado</th>
+                      <th className="px-4 py-3.5">Galería</th>
+                      <th className="px-4 py-3.5 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80">
+                    {hitosFiltrados.map((feature) => {
+                      const p = feature.properties;
+                      const cantFotos = p.imagenes?.length || 0;
+                      return (
+                        <tr key={p.id_hito} className="hover:bg-slate-800/40 transition">
+                          <td className="px-4 py-3.5 font-mono text-xs text-slate-400">{p.id_hito}</td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <span
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-base"
+                                style={{
+                                  borderColor: p.color_hex,
+                                  backgroundColor: `${p.color_hex}22`,
+                                }}
+                              >
+                                {p.icono}
+                              </span>
+                              <div>
+                                <p className="font-semibold text-white">{p.titulo}</p>
+                                <p className="line-clamp-1 text-xs text-slate-400">
+                                  {p.descripcion_corta}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
+                              style={{ backgroundColor: p.color_hex }}
+                            >
+                              {p.categoria}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="text-slate-200">{p.sector}</p>
+                            <p className="text-[11px] text-emerald-400">
+                              {p.estado_ruta || "Habilitado Todo el Año"}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {cantFotos > 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 border border-emerald-500/30">
+                                {cantFotos} foto(s)
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-500">Por defecto</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => abrirModalEditar(feature)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#c8aa6e] hover:text-[#c8aa6e] transition cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Editar / Fotos
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleEliminarHito(p.id_hito, p.titulo)}
+                                className="inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-400 hover:border-red-500 hover:text-red-400 transition cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* ========================================================= */}
+        {/* PESTAÑA 2: CATEGORÍAS PERSONALIZADAS DEL MAPA             */}
+        {/* ========================================================= */}
+        {tabActiva === "categorias" && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <form
+              onSubmit={handleCrearCategoria}
+              className="lg:col-span-5 rounded-xl border border-[#c8aa6e]/30 bg-[#0f1724] p-6 space-y-4 h-fit"
+            >
+              <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+                <Palette className="h-5 w-5 text-[#c8aa6e]" />
+                <h2 className="font-serif text-lg font-bold text-white">Crear Nueva Categoría</h2>
+              </div>
+
+              <p className="text-xs text-slate-400">
+                Las categorías creadas aquí aparecerán automáticamente como botones de filtro en la
+                barra superior del Mapa 3D.
+              </p>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Nombre de la Categoría *
+                </label>
+                <input
+                  type="text"
+                  value={nuevaCatNombre}
+                  onChange={(e) => setNuevaCatNombre(e.target.value)}
+                  placeholder="Ej: Gastronomía, Cultura Pehuenche..."
+                  className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Color Distintivo
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={nuevaCatColor}
+                      onChange={(e) => setNuevaCatColor(e.target.value)}
+                      className="h-10 w-14 cursor-pointer rounded border border-slate-700 bg-[#090e16]"
+                    />
+                    <span className="font-mono text-xs text-slate-300">{nuevaCatColor}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Ícono por defecto
+                  </label>
+                  <input
+                    type="text"
+                    value={nuevaCatIcono}
+                    onChange={(e) => setNuevaCatIcono(e.target.value)}
+                    maxLength={4}
+                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-center text-lg text-white"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#c8aa6e] py-2.5 text-sm font-bold text-[#090e16] hover:bg-[#d8bc82] transition cursor-pointer"
+              >
+                + Agregar Categoría al Mapa
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 rounded-xl border border-slate-800 bg-[#0f1724] p-6">
+              <h2 className="font-serif text-lg font-bold text-white mb-4">
+                Categorías Activas en el Mapa
+              </h2>
+              <div className="space-y-3">
+                {categorias.map((cat) => {
+                  const cantidadHitos = hitos.filter(
+                    (h) => h.properties.categoria === cat.nombre
+                  ).length;
+                  return (
+                    <div
+                      key={cat.id}
+                      className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#090e16] px-4 py-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="flex h-10 w-10 items-center justify-center rounded-full text-lg text-white shadow"
+                          style={{ backgroundColor: cat.color_hex }}
+                        >
+                          {cat.icono}
+                        </span>
+                        <div>
+                          <p className="font-bold text-white">{cat.nombre}</p>
+                          <p className="text-xs text-slate-400">
+                            {cantidadHitos} hito(s) asociados • Color {cat.color_hex}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarCategoria(cat)}
+                        className="rounded-lg border border-slate-700 p-2 text-slate-400 hover:border-red-500 hover:text-red-400 transition cursor-pointer"
+                        title="Eliminar categoría"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* PESTAÑA 3: AJUSTES GENERALES DEL MAPA                     */}
+        {/* ========================================================= */}
+        {tabActiva === "ajustes" && (
+          <form
+            onSubmit={handleGuardarConfiguracion}
+            className="max-w-2xl rounded-xl border border-[#c8aa6e]/30 bg-[#0f1724] p-6 space-y-5"
+          >
+            <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+              <Compass className="h-5 w-5 text-[#c8aa6e]" />
+              <h2 className="font-serif text-lg font-bold text-white">
+                Identidad y Textos del Mapa Interactivo
+              </h2>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Subtítulo Institucional (Cintillo superior)
+              </label>
               <input
                 type="text"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar hito por nombre, ID o descripción..."
-                className="w-full rounded-lg border border-slate-700 bg-[#090e16] py-2 pl-9 pr-4 text-sm text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                value={configMapa.subtitulo}
+                onChange={(e) => setConfigMapa({ ...configMapa, subtitulo: e.target.value })}
+                className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
               />
             </div>
 
-            <select
-              value={filtroCategoria}
-              onChange={(e) => setFiltroCategoria(e.target.value as CategoriaHito | "Todas")}
-              className="rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-slate-200 focus:border-[#c8aa6e] focus:outline-none"
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Título Principal del Mapa
+              </label>
+              <input
+                type="text"
+                value={configMapa.tituloPrincipal}
+                onChange={(e) =>
+                  setConfigMapa({ ...configMapa, tituloPrincipal: e.target.value })
+                }
+                className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="rounded-lg bg-[#c8aa6e] px-6 py-2.5 text-sm font-bold text-[#090e16] hover:bg-[#d8bc82] transition cursor-pointer"
             >
-              <option value="Todas">Todas las categorías</option>
-              <option value="Energética">⚡ Energética</option>
-              <option value="Turística">🏛️ Turística</option>
-              <option value="Ecológica">🌿 Ecológica</option>
-              <option value="Histórica">⛩️ Histórica</option>
-            </select>
-
-            <select
-              value={filtroSector}
-              onChange={(e) => setFiltroSector(e.target.value as SectorHito | "Todos")}
-              className="rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-slate-200 focus:border-[#c8aa6e] focus:outline-none"
-            >
-              <option value="Todos">Todos los sectores</option>
-              <option value="Santa Bárbara">Santa Bárbara</option>
-              <option value="Quilaco">Quilaco</option>
-              <option value="Confluencia Biobío">Confluencia Biobío</option>
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onClick={abrirModalCrear}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#c8aa6e] px-5 py-2.5 text-sm font-bold text-[#090e16] hover:bg-[#d8bc82] transition cursor-pointer shadow-lg"
-          >
-            <Plus className="h-4 w-4" />
-            Nuevo Hito Territorial
-          </button>
-        </section>
-
-        {/* Tabla de Hitos */}
-        <section className="mt-6 overflow-hidden rounded-xl border border-slate-800 bg-[#0f1724] shadow-xl">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left text-sm">
-              <thead className="border-b border-slate-800 bg-[#0a111a] text-xs uppercase tracking-wider text-[#c8aa6e]">
-                <tr>
-                  <th className="px-4 py-3.5">ID</th>
-                  <th className="px-4 py-3.5">Hito</th>
-                  <th className="px-4 py-3.5">Categoría</th>
-                  <th className="px-4 py-3.5">Sector</th>
-                  <th className="px-4 py-3.5">Coordenadas (Lon, Lat)</th>
-                  <th className="px-4 py-3.5">3D / AR</th>
-                  <th className="px-4 py-3.5 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {hitosFiltrados.map((feature) => {
-                  const p = feature.properties;
-                  const [lon, lat] = feature.geometry.coordinates;
-                  return (
-                    <tr key={p.id_hito} className="hover:bg-slate-800/40 transition">
-                      <td className="px-4 py-3.5 font-mono text-xs text-slate-400">{p.id_hito}</td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <span
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-base"
-                            style={{
-                              borderColor: p.color_hex,
-                              backgroundColor: `${p.color_hex}22`,
-                            }}
-                          >
-                            {p.icono}
-                          </span>
-                          <div>
-                            <p className="font-semibold text-white">{p.titulo}</p>
-                            <p className="line-clamp-1 text-xs text-slate-400">
-                              {p.descripcion_corta}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span
-                          className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
-                          style={{ backgroundColor: p.color_hex }}
-                        >
-                          {p.categoria}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-slate-300">{p.sector}</td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-slate-400">
-                        {lon.toFixed(4)}, {lat.toFixed(4)}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        {p.modelo_3d ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-400 border border-sky-500/30">
-                            <Box className="h-3 w-3" /> .GLB
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-500">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => abrirModalEditar(feature)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-[#c8aa6e] hover:text-[#c8aa6e] transition cursor-pointer"
-                            title="Editar hito"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEliminar(p.id_hito, p.titulo)}
-                            className="inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-400 hover:border-red-500 hover:text-red-400 transition cursor-pointer"
-                            title="Eliminar hito"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-
-                {hitosFiltrados.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                      No se encontraron hitos con los filtros seleccionados.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              Guardar Ajustes del Mapa
+            </button>
+          </form>
+        )}
       </main>
 
-      {/* Modal Formulario Crear / Editar */}
-      {modalAbierto && (
+      {/* ========================================================= */}
+      {/* MODAL CREAR / EDITAR HITO + CARGA DE FOTOS                */}
+      {/* ========================================================= */}
+      {modalAbierto && form && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#c8aa6e]/50 bg-[#0a111a] p-6 shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#c8aa6e]/50 bg-[#0a111a] p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#c8aa6e]">
-                  {modoEdicion ? "Modificar Punto Existente" : "Alta de Nuevo Punto"}
+                  {modoEdicion ? "Edición de Hito y Galería" : "Alta de Nuevo Punto Territorial"}
                 </p>
                 <h2 className="font-serif text-xl font-bold text-white">
-                  {modoEdicion ? `Editar: ${form.titulo}` : "Crear Hito en Parque Angostura"}
+                  {modoEdicion ? form.titulo : "Crear Hito en el Mapa"}
                 </h2>
               </div>
               <button
@@ -498,39 +1007,33 @@ export default function AdminDashboardPage() {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    ID del Hito
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">ID Hito</label>
                   <input
                     type="text"
                     value={form.id_hito}
                     disabled={modoEdicion}
                     onChange={(e) => setForm({ ...form, id_hito: e.target.value })}
                     className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white disabled:opacity-50"
-                    placeholder="hito-13"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Categoría
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Categoría</label>
                   <select
                     value={form.categoria}
-                    onChange={(e) => handleCategoriaChange(e.target.value as CategoriaHito)}
+                    onChange={(e) => handleCategoriaHitoChange(e.target.value)}
                     className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
                   >
-                    <option value="Energética">Energética</option>
-                    <option value="Turística">Turística</option>
-                    <option value="Ecológica">Ecológica</option>
-                    <option value="Histórica">Histórica</option>
+                    {categorias.map((c) => (
+                      <option key={c.id} value={c.nombre}>
+                        {c.icono} {c.nombre}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Sector Territorial
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Sector</label>
                   <select
                     value={form.sector}
                     onChange={(e) => setForm({ ...form, sector: e.target.value as SectorHito })}
@@ -553,15 +1056,12 @@ export default function AdminDashboardPage() {
                     value={form.titulo}
                     onChange={(e) => setForm({ ...form, titulo: e.target.value })}
                     className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
-                    placeholder="Ej: Mirador Valle del Biobío"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Ícono (Emoji)
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Ícono</label>
                   <input
                     type="text"
                     value={form.icono}
@@ -572,58 +1072,249 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              {/* SECCIÓN DE IMÁGENES DE GALERÍA (MÁX. 15: LOCALES + LINKS) */}
+              <div className="rounded-xl border border-[#c8aa6e]/30 bg-[#0f1724] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#c8aa6e]">
+                      Galería Multimedia del Hito ({form.imagenes.length} / 15)
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Combina fotos subidas desde tu PC y enlaces directos de internet (URL).
+                    </p>
+                  </div>
+
+                  {form.imagenes.length < 15 && (
+                    <label className="inline-flex items-center gap-2 rounded-lg bg-[#c8aa6e]/20 border border-[#c8aa6e] px-3 py-1.5 text-xs font-bold text-[#f0e6d2] hover:bg-[#c8aa6e] hover:text-[#090e16] transition cursor-pointer">
+                      <ImagePlus className="h-4 w-4" />
+                      {subiendoImagen ? "Procesando..." : "Subir desde PC"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleSubirImagenes}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {/* Input para agregar imagen por Link (URL) */}
+                {form.imagenes.length < 15 && (
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="url"
+                        value={urlImagenInput}
+                        onChange={(e) => setUrlImagenInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAgregarUrlImagen();
+                          }
+                        }}
+                        placeholder="Pega aquí el enlace de una imagen (https://...)"
+                        className="w-full rounded-lg border border-slate-700 bg-[#090e16] py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAgregarUrlImagen}
+                      className="rounded-lg border border-[#c8aa6e]/50 bg-[#090e16] px-3 py-1.5 text-xs font-bold text-[#c8aa6e] hover:bg-[#c8aa6e] hover:text-[#090e16] transition cursor-pointer"
+                    >
+                      + Agregar Link
+                    </button>
+                  </div>
+                )}
+
+                {form.imagenes.length > 0 ? (
+                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                    {form.imagenes.map((imgItem, idx) => {
+                      const urlSegura =
+                        typeof imgItem === "string" ? imgItem : imgItem?.url || "";
+                      const tituloSeguro =
+                        typeof imgItem === "string" ? "" : imgItem?.titulo || "";
+                      const descSegura =
+                        typeof imgItem === "string" ? "" : imgItem?.descripcion || "";
+                      const audioImgSeguro =
+                        typeof imgItem === "string" ? "" : imgItem?.audio_url || "";
+                      const esLink =
+                        urlSegura.startsWith("http") || urlSegura.startsWith("/");
+
+                      return (
+                        <div
+                          key={idx}
+                          className="flex flex-col sm:flex-row gap-3 rounded-lg border border-slate-700 bg-[#090e16] p-2.5"
+                        >
+                          <div className="relative h-24 w-full sm:w-36 shrink-0 overflow-hidden rounded-md border border-slate-800 bg-black">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={urlSegura}
+                              alt={tituloSeguro || `Lámina ${idx + 1}`}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute bottom-1 left-1 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-[#c8aa6e]">
+                              #{String(idx + 1).padStart(2, "0")} • {esLink ? "URL" : "PC"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => quitarImagen(idx)}
+                              className="absolute top-1 right-1 rounded-full bg-red-600 p-1 text-white hover:bg-red-500 cursor-pointer"
+                              title="Quitar foto"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+
+                          <div className="flex-1 space-y-2">
+                            <input
+                              type="text"
+                              value={tituloSeguro}
+                              onChange={(e) =>
+                                actualizarMetaImagen(idx, "titulo", e.target.value)
+                              }
+                              placeholder={`Título de la imagen #${idx + 1}`}
+                              className="w-full rounded border border-slate-700 bg-[#0f1724] px-2.5 py-1 text-xs font-semibold text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                            />
+                            <textarea
+                      rows={2}
+                      value={descSegura}
+                      onChange={(e) =>
+                        actualizarMetaImagen(idx, "descripcion", e.target.value)
+                      }
+                      placeholder="Escribe aquí la descripción específica de esta fotografía..."
+                      className="w-full rounded border border-slate-700 bg-[#0f1724] px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <label className="inline-flex items-center gap-1.5 rounded border border-[#c8aa6e]/60 bg-[#c8aa6e]/15 px-2.5 py-1 text-[11px] font-semibold text-[#f0e6d2] hover:bg-[#c8aa6e] hover:text-[#090e16] cursor-pointer transition">
+                        <Volume2 className="h-3 w-3" />
+                        {audioImgSeguro ? "Cambiar MP3" : "Audio de foto"}
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          onChange={(e) => handleSubirAudioImagen(idx, e)}
+                          className="hidden"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={audioImgSeguro}
+                        onChange={(e) =>
+                          actualizarMetaImagen(idx, "audio_url", e.target.value)
+                        }
+                        placeholder="O URL de audio para esta foto..."
+                        className="flex-1 min-w-[140px] rounded border border-slate-700 bg-[#0f1724] px-2 py-1 text-[11px] text-slate-200 placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                      />
+                      {audioImgSeguro && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            actualizarMetaImagen(idx, "audio_url", "")
+                          }
+                          className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-[11px] text-red-400 hover:bg-red-600 hover:text-white cursor-pointer"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-slate-700 py-5 text-center text-xs text-slate-500">
+                    Sin fotos personalizadas (el mapa mostrará las 3 láminas ilustrativas por defecto).
+                  </div>
+                )}
+
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Descripción Corta (Bajada en ficha) *
+                  Descripción Corta *
                 </label>
                 <input
                   type="text"
                   value={form.descripcion_corta}
                   onChange={(e) => setForm({ ...form, descripcion_corta: e.target.value })}
                   className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
-                  placeholder="Resumen breve de una línea sobre el hito"
                   required
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Contenido Didáctico (Relato principal) *
+                  Contenido Didáctico *
                 </label>
+                
+                {/* SECCIÓN DE AUDIOGUÍA DEL HITO */}
+              <div className="rounded-xl border border-[#c8aa6e]/30 bg-[#0f1724] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#c8aa6e] flex items-center gap-1.5">
+                      <Volume2 className="h-4 w-4" />
+                      Audioguía del Hito (Opcional)
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Si lo dejas vacío, el hito no mostrará reproductor de audioguía en el mapa.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-2 rounded-lg bg-[#c8aa6e]/20 border border-[#c8aa6e] px-3 py-1.5 text-xs font-bold text-[#f0e6d2] hover:bg-[#c8aa6e] hover:text-[#090e16] transition cursor-pointer">
+                      {subiendoAudio ? "Cargando..." : "Subir MP3"}
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        onChange={handleSubirAudio}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {form.audio_url && (
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, audio_url: "", audio_titulo: "" })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs font-bold text-red-400 hover:bg-red-600 hover:text-white transition cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Quitar Audio
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={form.audio_titulo}
+                    onChange={(e) => setForm({ ...form, audio_titulo: e.target.value })}
+                    placeholder="Título del audio (ej: Audioguía de Sala)"
+                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={form.audio_url}
+                    onChange={(e) => setForm({ ...form, audio_url: e.target.value })}
+                    placeholder="O pega ruta / URL del audio (/audios/hito.mp3 o https://...)"
+                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                  />
+                </div>
+
+                {form.audio_url && (
+                  <audio controls src={form.audio_url} className="h-9 w-full rounded-lg" />
+                )}
+              </div>
                 <textarea
                   rows={3}
                   value={form.contenido_didactico}
                   onChange={(e) => setForm({ ...form, contenido_didactico: e.target.value })}
                   className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
-                  placeholder="Texto educativo que leerán los visitantes en la pantalla táctil..."
                   required
                 />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Longitud (Ej: -71.9720)
-                  </label>
-                  <input
-                    type="text"
-                    value={form.longitud}
-                    onChange={(e) => setForm({ ...form, longitud: e.target.value })}
-                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 font-mono text-sm text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Latitud (Ej: -37.7580)
-                  </label>
-                  <input
-                    type="text"
-                    value={form.latitud}
-                    onChange={(e) => setForm({ ...form, latitud: e.target.value })}
-                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 font-mono text-sm text-white"
-                  />
-                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -641,14 +1332,52 @@ export default function AdminDashboardPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Modelo 3D (.glb opcional)
+                    Estado de Ruta
+                  </label>
+                  <select
+                    value={form.estado_ruta}
+                    onChange={(e) => setForm({ ...form, estado_ruta: e.target.value })}
+                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 text-sm text-white"
+                  >
+                    <option value="Habilitado Todo el Año">Habilitado Todo el Año</option>
+                    <option value="Abierto en Temporada Estival">Abierto en Temporada Estival</option>
+                    <option value="Acceso Guiado / Delegaciones">Acceso Guiado / Delegaciones</option>
+                    <option value="En Mantención Temporal">En Mantención Temporal</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Longitud</label>
+                  <input
+                    type="text"
+                    value={form.longitud}
+                    onChange={(e) => setForm({ ...form, longitud: e.target.value })}
+                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 font-mono text-sm text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Latitud</label>
+                  <input
+                    type="text"
+                    value={form.latitud}
+                    onChange={(e) => setForm({ ...form, latitud: e.target.value })}
+                    className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 font-mono text-sm text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Modelo 3D (.glb)
                   </label>
                   <input
                     type="text"
                     value={form.modelo_3d}
                     onChange={(e) => setForm({ ...form, modelo_3d: e.target.value })}
                     className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-3 py-2 font-mono text-xs text-white"
-                    placeholder="/uploads/modelos/mi_modelo.glb"
+                    placeholder="/uploads/modelos/..."
                   />
                 </div>
               </div>

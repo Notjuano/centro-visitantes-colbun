@@ -1670,8 +1670,8 @@ export default function MapaTerritorial3D({
                 resumen: hitoSeleccionado.descripcion_corta,
                 contenido: hitoSeleccionado.contenido_didactico,
                 horario: hitoSeleccionado.horario_acceso,
-                audioUrl: hitoSeleccionado.audio_url,
-                duracionAudio: hitoSeleccionado.duracion_audio,
+                audioUrl: (hitoSeleccionado as { audio_url?: string }).audio_url,
+                duracionAudio: (hitoSeleccionado as { duracion_audio?: string }).duracion_audio,
                 modeloUrl: hitoSeleccionado.modelo_3d
               }}
               onCerrar={restablecerVista}
