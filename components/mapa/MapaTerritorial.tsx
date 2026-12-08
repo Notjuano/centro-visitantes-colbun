@@ -4,8 +4,17 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import {
   HITOS_ANGOSTURA_MOCK,
   HitoFeature,
-  CategoriaHito,
 } from "@/data/hitosAngostura";
+import {
+  CATEGORIAS_BASE,
+  CONFIG_MAPA_BASE,
+  obtenerCategorias,
+  obtenerConfigMapa,
+  obtenerHitos,
+  type CategoriaItem,
+  type ConfigMapa,
+  type HitoExtendido,
+} from "@/lib/hitosStore";
 
 const WORLD_WIDTH = 2400;
 const WORLD_HEIGHT = 1600;
@@ -42,31 +51,64 @@ interface DestacadoItem {
   gradient: string;
   accent: string;
   imageUrl: string;
+  audioUrl?: string;
 }
 
+
 function obtenerDestacadosPorHito(
-  hito: HitoFeature["properties"]
+  hito: HitoExtendido["properties"]
 ): DestacadoItem[] {
+  const fotos = (hito.imagenes || []).slice(0, 15);
+
+  // Si el administrador subió o enlazó fotografías, mostrar SOLO esas con su título y descripción propios
+  if (fotos.length > 0) {
+    const total = fotos.length;
+    return fotos.map((item, idx) => {
+      const url = typeof item === "string" ? item : item?.url || "";
+      const tituloCustom =
+        typeof item === "string" ? "" : item?.titulo?.trim() || "";
+      const descCustom =
+        typeof item === "string" ? "" : item?.descripcion?.trim() || "";
+      const audioCustom =
+        typeof item === "string" ? "" : item?.audio_url?.trim() || "";
+
+      return {
+        numero: `${String(idx + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`,
+        titulo: (
+          tituloCustom || `REGISTRO FOTOGRÁFICO ${String(idx + 1).padStart(2, "0")}`
+        ).toUpperCase(),
+        subtitulo: `${hito.titulo.toUpperCase()} • ${hito.sector.toUpperCase()}`,
+        relato: descCustom || hito.descripcion_corta,
+        gradient:
+          "linear-gradient(135deg, rgba(15,23,42,0.18) 0%, rgba(10,17,26,0.95) 100%), radial-gradient(circle at 35% 35%, rgba(200,170,110,0.35), rgba(15,23,42,0.96) 75%)",
+        accent: "#c8aa6e",
+        imageUrl: url,
+        audioUrl: audioCustom,
+      };
+    });
+  }
+
+  // Respaldo por defecto cuando el hito aún no tiene fotografías cargadas
   return [
     {
       numero: "01 / 03",
       titulo: "ARQUITECTURA Y ENTORNO",
       subtitulo: `INFRAESTRUCTURA • ${hito.sector.toUpperCase()}`,
-      relato: `${hito.contenido_didactico} Este punto forma parte de la red de infraestructura diseñada para integrarse armónicamente con el relieve montañoso de la precordillera del Biobío, permitiendo recibir visitantes y delegaciones durante todo el año.`,
+      relato: `${hito.contenido_didactico} Este punto forma parte de la red de infraestructura diseñada para integrarse armónicamente con el relieve montañoso de la precordillera del Biobío.`,
       gradient:
         "linear-gradient(135deg, rgba(15,23,42,0.15) 0%, rgba(10,17,26,0.92) 100%), radial-gradient(circle at 30% 35%, rgba(200,170,110,0.42), rgba(15,23,42,0.95) 75%)",
       accent: "#c8aa6e",
-      imageUrl: `/imagenes/${hito.id_hito}-01.jpg`,
+      imageUrl: "",
     },
     {
       numero: "02 / 03",
       titulo: "ECOSISTEMA DEL BIOBÍO",
       subtitulo: `BIODIVERSIDAD • CUENCA FLUVIAL`,
-      relato: `El entorno inmediato de ${hito.titulo} alberga corredores biológicos de bosque nativo con presencia de coigües, robles, notros, peumos y araucarias en las cotas altas, además de avifauna acuática que habita las riberas de los ríos Biobío y Huequecura.`,
+      relato: `El entorno inmediato de ${hito.titulo} alberga corredores biológicos de bosque nativo con presencia de coigües, robles, notros, peumos y araucarias en las cotas altas.`,
       gradient:
         "linear-gradient(135deg, rgba(6,78,59,0.35) 0%, rgba(10,17,26,0.95) 100%), radial-gradient(circle at 70% 30%, rgba(16,185,129,0.38), rgba(9,19,34,0.96) 75%)",
       accent: "#10b981",
-      imageUrl: `/imagenes/${hito.id_hito}-02.jpg`,
+      imageUrl: "",
     },
     {
       numero: "03 / 03",
@@ -76,10 +118,12 @@ function obtenerDestacadosPorHito(
       gradient:
         "linear-gradient(135deg, rgba(30,58,138,0.38) 0%, rgba(10,17,26,0.95) 100%), radial-gradient(circle at 40% 60%, rgba(56,189,248,0.35), rgba(9,19,34,0.96) 75%)",
       accent: "#38bdf8",
-      imageUrl: `/imagenes/${hito.id_hito}-03.jpg`,
+      imageUrl: "",
     },
   ];
 }
+
+
 
 const GEO_BOUNDS = {
   minLon: -72.0,
@@ -497,14 +541,122 @@ export default function MapaTerritorial() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const groundCacheRef = useRef<HTMLCanvasElement | null>(null);
 
-  const [modoReposo, setModoReposo] = useState<boolean>(true);
-  const [categoriaActiva, setCategoriaActiva] = useState<CategoriaHito | "Todas">("Todas");
-  const [hitoSeleccionado, setHitoSeleccionado] = useState<HitoFeature["properties"] | null>(null);
+ const [modoReposo, setModoReposo] = useState<boolean>(true);
+  const [categoriaActiva, setCategoriaActiva] = useState<string>("Todas");
+  const [hitoSeleccionado, setHitoSeleccionado] = useState<HitoExtendido["properties"] | null>(null);
   const [vista3DActiva, setVista3DActiva] = useState<boolean>(true);
+
+  const [esAdminLogueado, setEsAdminLogueado] = useState(false);
+
+  useEffect(() => {
+    const verificarSesionAdmin = () => {
+      if (typeof window !== "undefined") {
+        setEsAdminLogueado(
+          window.sessionStorage.getItem("admin_angostura_ok") === "1"
+        );
+      }
+    };
+
+    verificarSesionAdmin();
+    window.addEventListener("focus", verificarSesionAdmin);
+    return () => window.removeEventListener("focus", verificarSesionAdmin);
+  }, []);
 
   const [galeriaAbierta, setGaleriaAbierta] = useState<boolean>(false);
   const [indiceDestacado, setIndiceDestacado] = useState<number>(0);
   const [imagenExpandida, setImagenExpandida] = useState<boolean>(false);
+  const [hitosMapa, setHitosMapa] = useState<HitoExtendido[]>(
+    HITOS_ANGOSTURA_MOCK.features as HitoExtendido[]
+  );
+  const [categoriasMapa, setCategoriasMapa] = useState<CategoriaItem[]>(CATEGORIAS_BASE);
+  const [configMapa, setConfigMapa] = useState<ConfigMapa>(CONFIG_MAPA_BASE);
+
+const audioHitoRef = useRef<HTMLAudioElement | null>(null);
+  const audioGaleriaRef = useRef<HTMLAudioElement | null>(null);
+  const [reproduciendoHito, setReproduciendoHito] = useState(false);
+
+  // Detener audio general si cambias de hito o cierras el panel
+  useEffect(() => {
+    if (audioHitoRef.current) {
+      audioHitoRef.current.pause();
+      audioHitoRef.current.currentTime = 0;
+    }
+    setReproduciendoHito(false);
+  }, [hitoSeleccionado]);
+
+  const toggleAudioHito = () => {
+    const url = hitoSeleccionado?.audio_url?.trim();
+    if (!url) return;
+
+    if (audioGaleriaRef.current) {
+      audioGaleriaRef.current.pause();
+    }
+
+    if (!audioHitoRef.current || audioHitoRef.current.src !== url) {
+      if (audioHitoRef.current) audioHitoRef.current.pause();
+      audioHitoRef.current = new Audio(url);
+      audioHitoRef.current.onended = () => setReproduciendoHito(false);
+    }
+
+    if (reproduciendoHito) {
+      audioHitoRef.current.pause();
+      setReproduciendoHito(false);
+    } else {
+      audioHitoRef.current.play().catch(() => setReproduciendoHito(false));
+      setReproduciendoHito(true);
+    }
+  };
+
+  const [reproduciendoGaleria, setReproduciendoGaleria] = useState(false);
+  
+
+  // Detener el audio de la foto si cambias de lámina, cambias de hito o cierras la galería
+  useEffect(() => {
+    if (audioGaleriaRef.current) {
+      audioGaleriaRef.current.pause();
+      audioGaleriaRef.current.currentTime = 0;
+      audioGaleriaRef.current = null;
+    }
+    setReproduciendoGaleria(false);
+  }, [galeriaAbierta, indiceDestacado, hitoSeleccionado]);
+
+  const toggleAudioGaleria = (url?: string) => {
+    const audioUrl = url?.trim();
+    if (!audioUrl) return;
+
+    // Pausar audioguía general del hito si estaba sonando
+    if (audioHitoRef.current) {
+      audioHitoRef.current.pause();
+      setReproduciendoHito(false);
+    }
+
+    if (!audioGaleriaRef.current || audioGaleriaRef.current.src !== audioUrl) {
+      if (audioGaleriaRef.current) audioGaleriaRef.current.pause();
+      audioGaleriaRef.current = new Audio(audioUrl);
+      audioGaleriaRef.current.onended = () => setReproduciendoGaleria(false);
+    }
+
+    if (reproduciendoGaleria) {
+      audioGaleriaRef.current.pause();
+      setReproduciendoGaleria(false);
+    } else {
+      audioGaleriaRef.current.play().catch(() => setReproduciendoGaleria(false));
+      setReproduciendoGaleria(true);
+    }
+  };
+
+
+
+  useEffect(() => {
+    const sincronizarTodo = () => {
+      setHitosMapa(obtenerHitos());
+      setCategoriasMapa(obtenerCategorias());
+      setConfigMapa(obtenerConfigMapa());
+    };
+    sincronizarTodo();
+    window.addEventListener("hitos-actualizados", sincronizarTodo);
+    return () => window.removeEventListener("hitos-actualizados", sincronizarTodo);
+  }, []);
 
   const lastInteractionRef = useRef<number>(0);
   const pinchDistRef = useRef<number | null>(null);
@@ -1275,7 +1427,7 @@ export default function MapaTerritorial() {
       }
 
       if (!modoReposo) {
-        const hitosFiltrados = HITOS_ANGOSTURA_MOCK.features
+        const hitosFiltrados = hitosMapa
           .filter(
             (f) =>
               categoriaActiva === "Todas" ||
@@ -1449,7 +1601,7 @@ export default function MapaTerritorial() {
       cancelAnimationFrame(animationFrameId);
       window.removeEventListener("resize", handleResize);
     };
-  }, [modoReposo, categoriaActiva, hitoSeleccionado]);
+  }, [modoReposo, categoriaActiva, hitoSeleccionado, hitosMapa]);
 
   const screenToWorld = (clientX: number, clientY: number) => {
     const cam = camRef.current;
@@ -1472,7 +1624,7 @@ export default function MapaTerritorial() {
     const cam = camRef.current;
     const { worldX, worldY } = screenToWorld(clientX, clientY);
 
-    const hitosVisibles = HITOS_ANGOSTURA_MOCK.features.filter(
+    const hitosVisibles = hitosMapa.filter(
       (f) =>
         categoriaActiva === "Todas" ||
         f.properties.categoria === categoriaActiva
@@ -1586,13 +1738,10 @@ export default function MapaTerritorial() {
     camRef.current.targetZoom *= zoomFactor;
   };
 
-  const categorias: Array<{ label: CategoriaHito | "Todas"; color: string }> = [
-    { label: "Todas", color: "#64748b" },
-    { label: "Energética", color: "#3B82F6" },
-    { label: "Turística", color: "#F59E0B" },
-    { label: "Ecológica", color: "#10B981" },
-    { label: "Histórica", color: "#A855F7" },
-  ];
+const categorias = [
+  { label: "Todas", color: "#64748b" },
+  ...categoriasMapa.map((c) => ({ label: c.nombre, color: c.color_hex })),
+];
 
   const destacadosActuales = hitoSeleccionado
     ? obtenerDestacadosPorHito(hitoSeleccionado)
@@ -1615,11 +1764,11 @@ export default function MapaTerritorial() {
       {/* PORTADA DE REPOSO / ATTRACT MODE */}
       {modoReposo && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-between py-12 md:py-16 px-4 md:px-6 pointer-events-auto animate-in fade-in duration-500">
-          <div className="text-center opacity-85">
-            <span className="text-[10px] md:text-[11px] uppercase tracking-[0.3em] text-[#c8aa6e] font-semibold">
-              COLBÚN S.A. • CENTRO DE VISITANTES
-            </span>
-          </div>
+          <div>
+              <p className="text-[9px] md:text-[10px] uppercase tracking-[0.25em] text-[#c8aa6e] font-semibold">
+                Colbún S.A. • Destino Biobío
+              </p>
+            </div>
 
           <div className="flex flex-col items-center text-center my-auto px-2">
             <p className="text-[11px] md:text-sm uppercase tracking-[0.34em] text-[#cdbe91] font-semibold mb-2.5 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
@@ -1648,6 +1797,16 @@ export default function MapaTerritorial() {
         </div>
       )}
 
+      {esAdminLogueado && modoReposo && (
+        <a
+          href="/admin/dashboard"
+          className="fixed top-6 right-6 z-[1200] inline-flex items-center gap-1.5 rounded-lg border border-[#c8aa6e]/70 bg-[#090e16]/90 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-[#f0e6d2] backdrop-blur-md transition hover:bg-[#c8aa6e] hover:text-[#090e16]"
+          title="Volver al panel de administración"
+        >
+          ← BACKOFFICE
+        </a>
+      )}
+      
       {/* HUD SUPERIOR Y CONTROLES DE CÁMARA */}
       {!modoReposo && (
         <>
@@ -1664,7 +1823,7 @@ export default function MapaTerritorial() {
                   Colbún S.A. • Destino Biobío
                 </p>
                 <h1 className="font-serif text-sm sm:text-base md:text-lg font-bold text-[#f0e6d2] tracking-wider uppercase">
-                  Parque Angostura (12 Hitos)
+                  Parque Angostura ({hitosMapa.length} Hitos)
                 </h1>
               </div>
 
@@ -1725,12 +1884,22 @@ export default function MapaTerritorial() {
               </button>
 
               <button
-                onClick={activarModoReposo}
-                className="hidden lg:inline-flex shrink-0 px-3 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-slate-950/90 text-slate-300 hover:text-[#c8aa6e] border border-slate-800 transition"
-              >
-                🌙 Portada
-              </button>
-            </nav>
+                  onClick={activarModoReposo}
+                  className="hidden lg:inline-flex shrink-0 px-3 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-slate-950/90 text-slate-300 hover:text-[#c8aa6e] border border-slate-800 transition cursor-pointer"
+                >
+                  🌙 Portada
+                </button>
+
+                {esAdminLogueado && (
+                  <a
+                    href="/admin/dashboard"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#c8aa6e] bg-[#c8aa6e]/15 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-[#f0e6d2] transition hover:bg-[#c8aa6e] hover:text-[#090e16]"
+                    title="Volver al panel de administración"
+                  >
+                    ← Backoffice
+                  </a>
+                )}
+              </nav>
           </header>
 
           {/* Controles de Cámara */}
@@ -1918,7 +2087,7 @@ export default function MapaTerritorial() {
                         Estado de Ruta:
                       </span>
                       <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                        Habilitado Todo el Año
+                        {hitoSeleccionado.estado_ruta || "Habilitado Todo el Año"}
                       </span>
                     </div>
                   </div>
@@ -1940,20 +2109,26 @@ export default function MapaTerritorial() {
                     {hitoSeleccionado.contenido_didactico}
                   </p>
 
+                {hitoSeleccionado.audio_url && (
                   <div className="bg-[#0f1724] border border-[#c8aa6e]/30 rounded-lg p-3 mb-4 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <button
-                        onClick={() => registrarActividad()}
+                        type="button"
+                        onClick={() => {
+                          registrarActividad();
+                          toggleAudioHito();
+                        }}
                         className="w-9 h-9 rounded bg-[#c8aa6e] hover:bg-[#d8bc82] text-[#090e16] flex items-center justify-center font-bold cursor-pointer transition"
+                        title={reproduciendoHito ? "Pausar audioguía" : "Reproducir audioguía"}
                       >
-                        ▶
+                        {reproduciendoHito ? "❚❚" : "▶"}
                       </button>
                       <div>
                         <p className="text-xs font-bold uppercase tracking-wider text-[#f0e6d2]">
-                          Audioguía de Sala
+                          {hitoSeleccionado.audio_titulo || "Audioguía de Sala"}
                         </p>
                         <p className="text-[11px] text-slate-400">
-                          Relato inmersivo • Español
+                          {reproduciendoHito ? "Reproduciendo audio..." : "Relato inmersivo • Español"}
                         </p>
                       </div>
                     </div>
@@ -1961,6 +2136,7 @@ export default function MapaTerritorial() {
                       MP3
                     </span>
                   </div>
+                )}
 
                   <button
                     onClick={() => {
@@ -2083,27 +2259,34 @@ export default function MapaTerritorial() {
                     </span>
                   </div>
 
-                  {/* Ilustración / Placeholder central para fotografías HD */}
-                  <div className="my-auto flex flex-col items-center justify-center text-center py-8">
-                    <div
-                      className={`${
-                        imagenExpandida ? "w-32 h-32 text-6xl" : "w-24 h-24 text-5xl"
-                      } rounded-full border-2 border-[#c8aa6e]/60 bg-[#0a111a]/80 flex items-center justify-center mb-4 shadow-[0_0_40px_rgba(200,170,110,0.3)] transition-all`}
-                    >
-                      {indiceDestacado === 0
-                        ? hitoSeleccionado.icono
-                        : indiceDestacado === 1
-                        ? "🌲"
-                        : "🏔️"}
+                  {/* Ilustración / Fotografía real cargada desde el Backoffice */}
+                  {destacadosActuales[indiceDestacado]?.imageUrl ? (
+                    <div className="my-auto flex flex-col items-center justify-center overflow-hidden rounded-lg">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={destacadosActuales[indiceDestacado].imageUrl}
+                        alt={destacadosActuales[indiceDestacado].titulo}
+                        className="max-h-[52vh] w-auto rounded-lg border border-[#c8aa6e]/40 object-contain shadow-2xl"
+                      />
                     </div>
-                    <p className="font-serif text-lg md:text-2xl font-bold uppercase tracking-[0.16em] text-[#fffdf7]">
-                      {destacadosActuales[indiceDestacado]?.titulo}
-                    </p>
-                    <p className="text-xs uppercase tracking-[0.2em] text-[#c8aa6e] mt-1">
-                      Espacio preparado para fotografía HD (
-                      {destacadosActuales[indiceDestacado]?.imageUrl})
-                    </p>
-                  </div>
+                    ) : (
+                    <div className="my-auto flex flex-col items-center justify-center text-center py-8">
+                      <div
+                        className={`${
+                          imagenExpandida ? "w-32 h-32 text-6xl" : "w-24 h-24 text-5xl"
+                        } rounded-full border-2 border-[#c8aa6e]/60 bg-[#0a111a]/80 flex items-center justify-center mb-4 shadow-[0_0_40px_rgba(200,170,110,0.3)] transition-all`}
+                      >
+                        {indiceDestacado === 0
+                          ? hitoSeleccionado.icono
+                          : indiceDestacado === 1
+                          ? "🌲"
+                          : "🏔️"}
+                      </div>
+                      <p className="font-serif text-lg md:text-2xl font-bold uppercase tracking-[0.16em] text-[#fffdf7]">
+                        {destacadosActuales[indiceDestacado]?.titulo}
+                      </p>
+                    </div>
+                    )}
 
                   {/* Barra inferior de la foto */}
                   <div className="flex items-center justify-between">
@@ -2161,9 +2344,41 @@ export default function MapaTerritorial() {
 
                     <div className="h-[1px] w-16 bg-[#c8aa6e]/50 mb-5" />
 
-                    <p className="text-sm md:text-base text-slate-300 leading-relaxed mb-8">
+<p className="text-sm md:text-base text-slate-300 leading-relaxed mb-6">
                       {destacadosActuales[indiceDestacado]?.relato}
                     </p>
+
+                    {destacadosActuales[indiceDestacado]?.audioUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          registrarActividad();
+                          toggleAudioGaleria(
+                            destacadosActuales[indiceDestacado]?.audioUrl
+                          );
+                        }}
+                        className="mb-6 inline-flex w-full items-center justify-between rounded-xl border border-[#c8aa6e]/50 bg-[#0f1724] px-4 py-2.5 text-left transition hover:border-[#c8aa6e] hover:bg-[#162234] cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#c8aa6e] text-xs font-bold text-[#090e16]">
+                            {reproduciendoGaleria ? "❚❚" : "▶"}
+                          </span>
+                          <span>
+                            <span className="block text-xs font-bold uppercase tracking-wider text-[#f0e6d2]">
+                              {reproduciendoGaleria
+                                ? "Pausar relato de imagen"
+                                : "Escuchar relato de imagen"}
+                            </span>
+                            <span className="block text-[11px] text-slate-400">
+                              Audio asociado a esta lámina
+                            </span>
+                          </span>
+                        </span>
+                        <span className="rounded border border-[#c8aa6e]/40 px-2 py-0.5 text-[10px] font-bold uppercase text-[#c8aa6e]">
+                          MP3
+                        </span>
+                      </button>
+                    )}
 
                     <div className="flex items-center gap-3">
                       <button
