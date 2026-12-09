@@ -22,6 +22,9 @@ import {
   Trash2,
   Volume2,
   X,
+  Eye,
+  EyeOff,
+  Mail,
 } from "lucide-react";
 
 import {
@@ -34,8 +37,6 @@ import {
   procesarAudioArchivo,
   procesarImagenArchivo,
   restaurarTodoOriginal,
-  sincronizarHitoConBD,
-  eliminarHitoDeBD,
   type CategoriaItem,
   type ConfigMapa,
   type HitoExtendido,
@@ -74,50 +75,92 @@ export default function AdminDashboardPage() {
     tituloPrincipal: "Parque Angostura",
   });
 
-  // ---- Auth ----
-  const [autorizado, setAutorizado] = useState(false);
-  const [claveInput, setClaveInput] = useState("");
-  const [errorClave, setErrorClave] = useState(false);
-  const [tokenApi, setTokenApi] = useState<string | null>(null);
+const [autorizado, setAutorizado] = useState(false);
+  const [verificandoSesion, setVerificandoSesion] = useState(true);
+  const [usuarioActivo, setUsuarioActivo] = useState<{
+    nombre: string;
+    correo: string;
+    rol: string;
+  } | null>(null);
+
+  const [correoInput, setCorreoInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [mostrarPassword, setMostrarPassword] = useState(false);
+  const [iniciandoSesion, setIniciandoSesion] = useState(false);
+  const [errorLogin, setErrorLogin] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.sessionStorage.getItem("admin_angostura_ok") === "1") {
-      setAutorizado(true);
-    }
+    let activo = true;
+    fetch("/api/auth/me")
+      .then(async (res) => {
+        if (!activo) return;
+        if (res.ok) {
+          const data = await res.json();
+          setAutorizado(true);
+          setUsuarioActivo(data.sesion);
+          window.sessionStorage.setItem("admin_angostura_ok", "1");
+        } else {
+          window.sessionStorage.removeItem("admin_angostura_ok");
+          setAutorizado(false);
+        }
+      })
+      .catch(() => {
+        if (activo) setAutorizado(false);
+      })
+      .finally(() => {
+        if (activo) setVerificandoSesion(false);
+      });
+
+    return () => {
+      activo = false;
+    };
   }, []);
 
-  // Obtiene el JWT de la API al autorizar (se cachea en estado)
-  const obtenerToken = async (): Promise<string | null> => {
-    if (tokenApi) return tokenApi;
+  const handleLoginAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorLogin(null);
+    setIniciandoSesion(true);
+
     try {
-      const r = await fetch("/api/auth/login", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ correo: "admin@angostura.local", password: "Angostura2026!" }),
+        body: JSON.stringify({
+          correo: correoInput.trim(),
+          password: passwordInput,
+        }),
       });
-      if (!r.ok) return null;
-      const { token } = await r.json() as { token?: string };
-      if (token) setTokenApi(token);
-      return token ?? null;
-    } catch { return null; }
-  };
 
-  const handleLoginAdmin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (claveInput.trim() === "colbun2026") {
+      const data = await res.json();
+
+      if (!res.ok) {
+        setErrorLogin(data.error || "No se pudo iniciar sesión.");
+        return;
+      }
+
       window.sessionStorage.setItem("admin_angostura_ok", "1");
+      window.sessionStorage.setItem("angostura_jwt", data.token);
+      setUsuarioActivo({
+        nombre: data.nombre,
+        correo: data.correo,
+        rol: data.rol,
+      });
       setAutorizado(true);
-      setErrorClave(false);
-    } else {
-      setErrorClave(true);
+      setPasswordInput("");
+    } catch {
+      setErrorLogin("Error de conexión con el servidor de autenticación.");
+    } finally {
+      setIniciandoSesion(false);
     }
   };
 
-  const handleCerrarSesion = () => {
+  const handleCerrarSesion = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     window.sessionStorage.removeItem("admin_angostura_ok");
-    setTokenApi(null);
+    window.sessionStorage.removeItem("angostura_jwt");
     setAutorizado(false);
-    setClaveInput("");
+    setUsuarioActivo(null);
+    setPasswordInput("");
   };
 
   // Filtros de hitos
@@ -141,18 +184,7 @@ export default function AdminDashboardPage() {
   const [mensajeToast, setMensajeToast] = useState<string | null>(null);
 
   useEffect(() => {
-    // Carga hitos desde la BD vía API; si falla, usa localStorage como fallback
-    fetch("/api/angostura")
-      .then((r) => r.json())
-      .then((coleccion: { features: HitoExtendido[] }) => {
-        if (Array.isArray(coleccion.features) && coleccion.features.length > 0) {
-          setHitos(coleccion.features as HitoExtendido[]);
-          guardarHitos(coleccion.features as HitoExtendido[]);
-        } else {
-          setHitos(obtenerHitos());
-        }
-      })
-      .catch(() => setHitos(obtenerHitos()));
+    setHitos(obtenerHitos());
     setCategorias(obtenerCategorias());
     setConfigMapa(obtenerConfigMapa());
   }, []);
@@ -440,15 +472,6 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
-    // Guarda en PostgreSQL vía /api/angostura
-    obtenerToken().then((token) => {
-      if (!token) return;
-      fetch("/api/angostura", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify(nuevoFeature),
-      });
-    });
     setModalAbierto(false);
   };
 
@@ -457,14 +480,6 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
-    // Elimina de PostgreSQL vía /api/angostura/[id]
-    obtenerToken().then((token) => {
-      if (!token) return;
-      fetch(`/api/angostura/${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    });
     mostrarNotificacion(`Hito "${titulo}" eliminado.`);
   };
 
@@ -525,63 +540,101 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
     mostrarNotificacion("Sistema restaurado a los valores originales.");
   };
 
+  if (verificandoSesion) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#090e16] text-xs uppercase tracking-[0.25em] text-[#c8aa6e]">
+        Verificando sesión...
+      </div>
+    );
+  }
+
   if (!autorizado) {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-[#090e16] px-4 text-slate-100">
-      <form
-        onSubmit={handleLoginAdmin}
-        className="w-full max-w-md rounded-2xl border border-[#c8aa6e]/40 bg-[#0a111a] p-8 shadow-2xl space-y-5"
-      >
-        <div className="flex flex-col items-center text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#c8aa6e] bg-[#c8aa6e]/15 text-[#c8aa6e] mb-3">
-            <Lock className="h-6 w-6" />
-          </div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#c8aa6e]">
-            Colbún S.A. • Acceso Restringido
-          </p>
-          <h1 className="mt-1 font-serif text-2xl font-bold text-[#f0e6d2]">
-            Backoffice Territorial
-          </h1>
-          <p className="mt-1 text-xs text-slate-400">
-            Ingresa la clave de administrador para gestionar hitos y contenidos del mapa.
-          </p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-            Clave de Administrador
-          </label>
-          <input
-            type="password"
-            value={claveInput}
-            onChange={(e) => setClaveInput(e.target.value)}
-            placeholder="••••••••••"
-            className="w-full rounded-lg border border-slate-700 bg-[#090e16] px-4 py-2.5 text-sm text-white focus:border-[#c8aa6e] focus:outline-none"
-            autoFocus
-          />
-          {errorClave && (
-            <p className="mt-1.5 text-xs text-red-400">
-              Clave incorrecta. (Clave demo: colbun2026)
-            </p>
-          )}
-        </div>
-
-        <button
-          type="submit"
-          className="w-full rounded-lg bg-[#c8aa6e] py-2.5 text-sm font-bold uppercase tracking-wider text-[#090e16] hover:bg-[#d8bc82] transition cursor-pointer"
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#090e16] px-4 text-slate-100">
+        <form
+          onSubmit={handleLoginAdmin}
+          className="w-full max-w-md rounded-2xl border border-[#c8aa6e]/40 bg-[#0a111a] p-8 shadow-2xl space-y-5"
         >
-          Ingresar al Panel
-        </button>
+          <div className="flex flex-col items-center text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#c8aa6e] bg-[#c8aa6e]/15 text-[#c8aa6e] mb-3">
+              <Lock className="h-6 w-6" />
+            </div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#c8aa6e]">
+              Colbún S.A. • Acceso Restringido
+            </p>
+            <h1 className="mt-1 font-serif text-2xl font-bold text-[#f0e6d2]">
+              Backoffice Territorial
+            </h1>
+            <p className="mt-1 text-xs text-slate-400">
+              Inicia sesión con tu cuenta autorizada para gestionar hitos y contenidos.
+            </p>
+          </div>
 
-        <div className="pt-2 text-center border-t border-slate-800">
-          <Link href="/" className="text-xs text-slate-400 hover:text-[#c8aa6e] transition">
-            ← Volver al Mapa Público (Vista Visitante)
-          </Link>
-        </div>
-      </form>
-    </div>
-  );
-}
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Correo Electrónico
+            </label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="email"
+                value={correoInput}
+                onChange={(e) => setCorreoInput(e.target.value)}
+                placeholder="admin@angostura.local"
+                className="w-full rounded-lg border border-slate-700 bg-[#090e16] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                required
+                autoFocus
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Contraseña
+            </label>
+            <div className="relative">
+              <input
+                type={mostrarPassword ? "text" : "password"}
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="••••••••••••"
+                className="w-full rounded-lg border border-slate-700 bg-[#090e16] py-2.5 pl-4 pr-10 text-sm text-white placeholder-slate-500 focus:border-[#c8aa6e] focus:outline-none"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setMostrarPassword((prev) => !prev)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#c8aa6e] cursor-pointer"
+                tabIndex={-1}
+              >
+                {mostrarPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          {errorLogin && (
+            <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-3.5 py-2 text-xs text-red-300">
+              {errorLogin}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={iniciandoSesion}
+            className="w-full rounded-lg bg-[#c8aa6e] py-2.5 text-sm font-bold uppercase tracking-wider text-[#090e16] hover:bg-[#d8bc82] disabled:opacity-60 transition cursor-pointer"
+          >
+            {iniciandoSesion ? "Verificando..." : "Ingresar al Panel"}
+          </button>
+
+          <div className="pt-2 text-center border-t border-slate-800">
+            <Link href="/" className="text-xs text-slate-400 hover:text-[#c8aa6e] transition">
+              ← Volver al Mapa Público (Vista Visitante)
+            </Link>
+          </div>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#090e16] text-slate-100 font-sans">
@@ -607,6 +660,16 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
               Restaurar Base
             </button>
 
+            {usuarioActivo?.correo && (
+              <div className="hidden sm:flex items-center gap-2 rounded-lg border border-[#c8aa6e]/30 bg-[#0f1724] px-3 py-1.5 text-xs">
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                <span className="text-slate-300 font-medium">{usuarioActivo.correo}</span>
+                <span className="rounded bg-[#c8aa6e]/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#c8aa6e]">
+                  {usuarioActivo.rol}
+                </span>
+              </div>
+            )}
+            
             <button
               type="button"
               onClick={handleCerrarSesion}
