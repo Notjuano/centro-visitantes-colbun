@@ -183,6 +183,35 @@ export function procesarImagenArchivo(file: File, maxAncho = 800): Promise<strin
 // --- CARGA DESDE BASE DE DATOS vía API ---
 
 /**
+ * Obtiene (y cachea en sessionStorage) un JWT de la API usando las
+ * credenciales del backoffice. Devuelve null si la API no está disponible.
+ */
+async function obtenerTokenAdmin(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+
+  const cached = window.sessionStorage.getItem("api_jwt_angostura");
+  if (cached) return cached;
+
+  try {
+    const respuesta = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        correo: "admin@angostura.local",
+        password: "Angostura2026!",
+      }),
+    });
+    if (!respuesta.ok) return null;
+    const datos = await respuesta.json() as { token?: string };
+    if (!datos.token) return null;
+    window.sessionStorage.setItem("api_jwt_angostura", datos.token);
+    return datos.token;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Convierte un PuntoInteres (formato lib/mapa.ts / API) al formato
  * HitoExtendido que consume MapaTerritorial.
  * Los campos que la BD no guarda (sector, modelo_3d) quedan con
@@ -218,6 +247,30 @@ function puntoAHitoExtendido(punto: PuntoInteres, index: number): HitoExtendido 
 }
 
 /**
+ * Convierte un HitoExtendido al formato PuntoInteres que espera la API.
+ */
+function hitoExtendidoAPunto(hito: HitoExtendido): PuntoInteres {
+  const p = hito.properties;
+  const [longitud, latitud] = hito.geometry.coordinates;
+  return {
+    id: p.id_hito,
+    titulo: p.titulo,
+    resumen: p.descripcion_corta,
+    contenido: p.contenido_didactico,
+    capa: (p.categoria?.toLowerCase() as PuntoInteres["capa"]) ?? "agua",
+    lugar: p.sector,
+    latitud,
+    longitud,
+    icono: p.icono as PuntoInteres["icono"],
+    color: p.color_hex,
+    imagen: p.imagenes?.[0]?.url ?? "",
+    galeria: (p.imagenes ?? []).map((img) => img.url),
+    audioUrl: p.audio_url ?? "",
+    duracionAudio: "",
+  };
+}
+
+/**
  * Llama a /api/territorio/geojson, convierte los datos al formato
  * HitoExtendido y los persiste en localStorage para que el mapa los
  * consuma inmediatamente. Si la API falla, deja el estado intacto.
@@ -241,6 +294,45 @@ export async function cargarHitosDesdeAPI(): Promise<void> {
     guardarHitos(hitos);
   } catch {
     // La API no está disponible (modo offline / primera carga): se usa el mock.
+  }
+}
+
+/**
+ * Envía un hito creado o editado a la API (upsert en PostgreSQL).
+ * Se llama en segundo plano: si falla, el localStorage ya tiene los datos.
+ */
+export async function sincronizarHitoConBD(hito: HitoExtendido): Promise<void> {
+  try {
+    const token = await obtenerTokenAdmin();
+    if (!token) return;
+    const punto = hitoExtendidoAPunto(hito);
+    await fetch("/api/hitos", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(punto),
+    });
+  } catch {
+    // Fallo silencioso: el dato ya está en localStorage.
+  }
+}
+
+/**
+ * Marca el hito como no visible en la BD (soft-delete).
+ * Se llama en segundo plano: si falla, el localStorage ya lo eliminó.
+ */
+export async function eliminarHitoDeBD(id: string): Promise<void> {
+  try {
+    const token = await obtenerTokenAdmin();
+    if (!token) return;
+    await fetch(`/api/hitos/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Fallo silencioso.
   }
 }
 

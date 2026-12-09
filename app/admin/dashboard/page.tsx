@@ -34,6 +34,8 @@ import {
   procesarAudioArchivo,
   procesarImagenArchivo,
   restaurarTodoOriginal,
+  sincronizarHitoConBD,
+  eliminarHitoDeBD,
   type CategoriaItem,
   type ConfigMapa,
   type HitoExtendido,
@@ -408,6 +410,8 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
+    // Sincroniza con PostgreSQL en segundo plano sin bloquear la UI.
+    sincronizarHitoConBD(nuevoFeature);
     setModalAbierto(false);
   };
 
@@ -416,6 +420,8 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
+    // Marca como no visible en PostgreSQL en segundo plano.
+    eliminarHitoDeBD(id);
     mostrarNotificacion(`Hito "${titulo}" eliminado.`);
   };
 
