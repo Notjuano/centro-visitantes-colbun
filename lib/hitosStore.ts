@@ -1,7 +1,9 @@
 import {
   HITOS_ANGOSTURA_MOCK,
   type HitoFeature,
+  type CategoriaHito,
 } from "@/data/hitosAngostura";
+import type { PuntoInteres } from "@/lib/mapa";
 
 export interface CategoriaItem {
   id: string;
@@ -176,6 +178,70 @@ export function procesarImagenArchivo(file: File, maxAncho = 800): Promise<strin
     reader.onerror = () => reject(new Error("Error leyendo el archivo"));
     reader.readAsDataURL(file);
   });
+}
+
+// --- CARGA DESDE BASE DE DATOS vía API ---
+
+/**
+ * Convierte un PuntoInteres (formato lib/mapa.ts / API) al formato
+ * HitoExtendido que consume MapaTerritorial.
+ * Los campos que la BD no guarda (sector, modelo_3d) quedan con
+ * valores por defecto para no romper el render.
+ */
+function puntoAHitoExtendido(punto: PuntoInteres, index: number): HitoExtendido {
+  const id = punto.id || `hito-${String(index + 1).padStart(2, "0")}`;
+  return {
+    type: "Feature",
+    properties: {
+      id_hito: id,
+      titulo: punto.titulo,
+      sector: (punto.lugar as HitoFeature["properties"]["sector"]) ?? "Quilaco",
+      categoria: punto.capa as CategoriaHito,
+      color_hex: punto.color,
+      icono: punto.icono,
+      descripcion_corta: punto.resumen,
+      contenido_didactico: punto.contenido,
+      horario_acceso: "",
+      audio_url: punto.audioUrl || undefined,
+      imagenes: [
+        ...(punto.imagen ? [{ url: punto.imagen, titulo: punto.titulo, descripcion: punto.resumen }] : []),
+        ...((punto.galeria ?? [])
+          .filter((url) => url !== punto.imagen)
+          .map((url) => ({ url, titulo: punto.titulo, descripcion: "" }))),
+      ],
+    },
+    geometry: {
+      type: "Point",
+      coordinates: [punto.longitud, punto.latitud],
+    },
+  };
+}
+
+/**
+ * Llama a /api/territorio/geojson, convierte los datos al formato
+ * HitoExtendido y los persiste en localStorage para que el mapa los
+ * consuma inmediatamente. Si la API falla, deja el estado intacto.
+ */
+export async function cargarHitosDesdeAPI(): Promise<void> {
+  try {
+    const respuesta = await fetch("/api/territorio/geojson", { cache: "no-store" });
+    if (!respuesta.ok) return;
+
+    const coleccion = await respuesta.json() as {
+      type: string;
+      features: Array<{ type: string; geometry: { type: string; coordinates: [number, number] }; properties: PuntoInteres }>;
+    };
+
+    if (!Array.isArray(coleccion.features) || coleccion.features.length === 0) return;
+
+    const hitos: HitoExtendido[] = coleccion.features.map((feature, i) =>
+      puntoAHitoExtendido(feature.properties, i)
+    );
+
+    guardarHitos(hitos);
+  } catch {
+    // La API no está disponible (modo offline / primera carga): se usa el mock.
+  }
 }
 
 // --- Convertir audios locales a formato reproducible (con límite de 4 MB para no llenar el localStorage) ---

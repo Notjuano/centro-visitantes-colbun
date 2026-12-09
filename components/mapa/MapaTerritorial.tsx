@@ -11,6 +11,7 @@ import {
   obtenerCategorias,
   obtenerConfigMapa,
   obtenerHitos,
+  cargarHitosDesdeAPI,
   type CategoriaItem,
   type ConfigMapa,
   type HitoExtendido,
@@ -654,6 +655,9 @@ const audioHitoRef = useRef<HTMLAudioElement | null>(null);
       setConfigMapa(obtenerConfigMapa());
     };
     sincronizarTodo();
+    // Carga desde la BD; cuando termina dispara "hitos-actualizados" y
+    // sincronizarTodo() recoge los datos frescos automáticamente.
+    cargarHitosDesdeAPI();
     window.addEventListener("hitos-actualizados", sincronizarTodo);
     return () => window.removeEventListener("hitos-actualizados", sincronizarTodo);
   }, []);
