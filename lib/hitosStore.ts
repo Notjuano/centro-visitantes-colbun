@@ -273,7 +273,8 @@ function hitoExtendidoAPunto(hito: HitoExtendido): PuntoInteres {
 /**
  * Llama a /api/territorio/geojson, convierte los datos al formato
  * HitoExtendido y los persiste en localStorage para que el mapa los
- * consuma inmediatamente. Si la API falla, deja el estado intacto.
+ * consuma inmediatamente. Si la API falla o devuelve hitos fuera del
+ * área del embalse Angostura, deja el estado intacto.
  */
 export async function cargarHitosDesdeAPI(): Promise<void> {
   try {
@@ -287,7 +288,18 @@ export async function cargarHitosDesdeAPI(): Promise<void> {
 
     if (!Array.isArray(coleccion.features) || coleccion.features.length === 0) return;
 
-    const hitos: HitoExtendido[] = coleccion.features.map((feature, i) =>
+    // Filtra solo hitos dentro del área geográfica del embalse Angostura.
+    // Coordenadas fuera de este rango pertenecen a otra fuente (mapa satelital)
+    // y no deben sobreescribir el mock del mapa 3D.
+    const dentroDeAngostura = coleccion.features.filter((f) => {
+      const lon = f.properties.longitud;
+      const lat = f.properties.latitud;
+      return lon >= -72.01 && lon <= -71.94 && lat >= -37.78 && lat <= -37.73;
+    });
+
+    if (dentroDeAngostura.length === 0) return;
+
+    const hitos: HitoExtendido[] = dentroDeAngostura.map((feature, i) =>
       puntoAHitoExtendido(feature.properties, i)
     );
 
