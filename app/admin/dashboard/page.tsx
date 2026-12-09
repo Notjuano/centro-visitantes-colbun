@@ -74,32 +74,51 @@ export default function AdminDashboardPage() {
     tituloPrincipal: "Parque Angostura",
   });
 
-const [autorizado, setAutorizado] = useState(false);
-const [claveInput, setClaveInput] = useState("");
-const [errorClave, setErrorClave] = useState(false);
+  // ---- Auth ----
+  const [autorizado, setAutorizado] = useState(false);
+  const [claveInput, setClaveInput] = useState("");
+  const [errorClave, setErrorClave] = useState(false);
+  const [tokenApi, setTokenApi] = useState<string | null>(null);
 
-useEffect(() => {
-  if (typeof window !== "undefined" && window.sessionStorage.getItem("admin_angostura_ok") === "1") {
-    setAutorizado(true);
-  }
-}, []);
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.sessionStorage.getItem("admin_angostura_ok") === "1") {
+      setAutorizado(true);
+    }
+  }, []);
 
-const handleLoginAdmin = (e: React.FormEvent) => {
-  e.preventDefault();
-  if (claveInput.trim() === "colbun2026") {
-    window.sessionStorage.setItem("admin_angostura_ok", "1");
-    setAutorizado(true);
-    setErrorClave(false);
-  } else {
-    setErrorClave(true);
-  }
-};
+  // Obtiene el JWT de la API al autorizar (se cachea en estado)
+  const obtenerToken = async (): Promise<string | null> => {
+    if (tokenApi) return tokenApi;
+    try {
+      const r = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ correo: "admin@angostura.local", password: "Angostura2026!" }),
+      });
+      if (!r.ok) return null;
+      const { token } = await r.json() as { token?: string };
+      if (token) setTokenApi(token);
+      return token ?? null;
+    } catch { return null; }
+  };
 
-const handleCerrarSesion = () => {
-  window.sessionStorage.removeItem("admin_angostura_ok");
-  setAutorizado(false);
-  setClaveInput("");
-};
+  const handleLoginAdmin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (claveInput.trim() === "colbun2026") {
+      window.sessionStorage.setItem("admin_angostura_ok", "1");
+      setAutorizado(true);
+      setErrorClave(false);
+    } else {
+      setErrorClave(true);
+    }
+  };
+
+  const handleCerrarSesion = () => {
+    window.sessionStorage.removeItem("admin_angostura_ok");
+    setTokenApi(null);
+    setAutorizado(false);
+    setClaveInput("");
+  };
 
   // Filtros de hitos
   const [busqueda, setBusqueda] = useState("");
@@ -122,7 +141,18 @@ const handleCerrarSesion = () => {
   const [mensajeToast, setMensajeToast] = useState<string | null>(null);
 
   useEffect(() => {
-    setHitos(obtenerHitos());
+    // Carga hitos desde la BD vía API; si falla, usa localStorage como fallback
+    fetch("/api/angostura")
+      .then((r) => r.json())
+      .then((coleccion: { features: HitoExtendido[] }) => {
+        if (Array.isArray(coleccion.features) && coleccion.features.length > 0) {
+          setHitos(coleccion.features as HitoExtendido[]);
+          guardarHitos(coleccion.features as HitoExtendido[]);
+        } else {
+          setHitos(obtenerHitos());
+        }
+      })
+      .catch(() => setHitos(obtenerHitos()));
     setCategorias(obtenerCategorias());
     setConfigMapa(obtenerConfigMapa());
   }, []);
@@ -410,8 +440,15 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
-    // Sincroniza con PostgreSQL en segundo plano sin bloquear la UI.
-    sincronizarHitoConBD(nuevoFeature);
+    // Guarda en PostgreSQL vía /api/angostura
+    obtenerToken().then((token) => {
+      if (!token) return;
+      fetch("/api/angostura", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(nuevoFeature),
+      });
+    });
     setModalAbierto(false);
   };
 
@@ -420,8 +457,14 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
-    // Marca como no visible en PostgreSQL en segundo plano.
-    eliminarHitoDeBD(id);
+    // Elimina de PostgreSQL vía /api/angostura/[id]
+    obtenerToken().then((token) => {
+      if (!token) return;
+      fetch(`/api/angostura/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    });
     mostrarNotificacion(`Hito "${titulo}" eliminado.`);
   };
 
