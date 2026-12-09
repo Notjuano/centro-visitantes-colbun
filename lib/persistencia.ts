@@ -41,22 +41,27 @@ export async function upsertHito(hito: PuntoInteres): Promise<PuntoInteres> {
       `INSERT INTO hito_territorial (
          id_slug, titulo, descripcion_corta, contenido_didactico,
          latitud, longitud, lugar, icono, color_hex, duracion_audio,
+         sector, horario_acceso, estado_ruta, audio_titulo,
          visible_en_sala, id_capa
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE, $11)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, TRUE, $15)
        ON CONFLICT (id_slug) DO UPDATE SET
-         titulo = EXCLUDED.titulo,
-         descripcion_corta = EXCLUDED.descripcion_corta,
-         contenido_didactico = EXCLUDED.contenido_didactico,
-         latitud = EXCLUDED.latitud,
-         longitud = EXCLUDED.longitud,
-         lugar = EXCLUDED.lugar,
-         icono = EXCLUDED.icono,
-         color_hex = EXCLUDED.color_hex,
-         duracion_audio = EXCLUDED.duracion_audio,
-         visible_en_sala = TRUE,
-         id_capa = EXCLUDED.id_capa,
-         fecha_actualizacion = NOW()
+         titulo               = EXCLUDED.titulo,
+         descripcion_corta    = EXCLUDED.descripcion_corta,
+         contenido_didactico  = EXCLUDED.contenido_didactico,
+         latitud              = EXCLUDED.latitud,
+         longitud             = EXCLUDED.longitud,
+         lugar                = EXCLUDED.lugar,
+         icono                = EXCLUDED.icono,
+         color_hex            = EXCLUDED.color_hex,
+         duracion_audio       = EXCLUDED.duracion_audio,
+         sector               = EXCLUDED.sector,
+         horario_acceso       = EXCLUDED.horario_acceso,
+         estado_ruta          = EXCLUDED.estado_ruta,
+         audio_titulo         = EXCLUDED.audio_titulo,
+         visible_en_sala      = TRUE,
+         id_capa              = EXCLUDED.id_capa,
+         fecha_actualizacion  = NOW()
        RETURNING id_hito`,
       [
         hito.id,
@@ -69,6 +74,10 @@ export async function upsertHito(hito: PuntoInteres): Promise<PuntoInteres> {
         hito.icono,
         hito.color,
         hito.duracionAudio,
+        hito.sector ?? null,
+        hito.horarioAcceso ?? null,
+        hito.estadoRuta ?? null,
+        hito.audioTitulo ?? null,
         capa.id_capa
       ]
     );
@@ -81,12 +90,23 @@ export async function upsertHito(hito: PuntoInteres): Promise<PuntoInteres> {
 
     const imagenes = [hito.imagen, ...hito.galeria.filter((url) => url !== hito.imagen)];
     for (const [orden, url] of imagenes.entries()) {
+      const meta = hito.imagenesCompletas?.find((img) => img.url === url);
       await cliente.query(
         `INSERT INTO recurso_multimedia (
-           tipo_recurso, url_asset, tamano_mb, formato_mime, es_principal, orden, id_hito
+           tipo_recurso, url_asset, tamano_mb, formato_mime, es_principal, orden,
+           titulo_recurso, descripcion_recurso, audio_url_recurso, id_hito
          )
-         VALUES ('IMAGEN', $1, 0, $2, $3, $4, $5)`,
-        [url, formatoMime(url), orden === 0, orden, guardado.id_hito]
+         VALUES ('IMAGEN', $1, 0, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          url,
+          formatoMime(url),
+          orden === 0,
+          orden,
+          meta?.titulo ?? null,
+          meta?.descripcion ?? null,
+          meta?.audio_url ?? null,
+          guardado.id_hito,
+        ]
       );
     }
 

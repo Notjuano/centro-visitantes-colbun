@@ -219,25 +219,35 @@ async function obtenerTokenAdmin(): Promise<string | null> {
  */
 function puntoAHitoExtendido(punto: PuntoInteres, index: number): HitoExtendido {
   const id = punto.id || `hito-${String(index + 1).padStart(2, "0")}`;
+
+  const imagenes: ImagenGaleria[] = punto.imagenesCompletas && punto.imagenesCompletas.length > 0
+    ? punto.imagenesCompletas
+    : (punto.imagen
+        ? [{ url: punto.imagen, titulo: punto.titulo, descripcion: punto.resumen }]
+        : []
+      ).concat(
+        (punto.galeria ?? [])
+          .filter((url) => url !== punto.imagen)
+          .map((url) => ({ url, titulo: punto.titulo, descripcion: "" }))
+      );
+
   return {
     type: "Feature",
     properties: {
       id_hito: id,
       titulo: punto.titulo,
-      sector: (punto.lugar as HitoFeature["properties"]["sector"]) ?? "Quilaco",
-      categoria: punto.capa as CategoriaHito,
+      sector: (punto.sector ?? punto.lugar ?? "Quilaco") as HitoFeature["properties"]["sector"],
+      categoria: (punto.capa as CategoriaHito) ?? "Turística",
       color_hex: punto.color,
       icono: punto.icono,
       descripcion_corta: punto.resumen,
       contenido_didactico: punto.contenido,
-      horario_acceso: "",
+      horario_acceso: punto.horarioAcceso ?? "",
+      estado_ruta: punto.estadoRuta ?? "Habilitado Todo el Año",
       audio_url: punto.audioUrl || undefined,
-      imagenes: [
-        ...(punto.imagen ? [{ url: punto.imagen, titulo: punto.titulo, descripcion: punto.resumen }] : []),
-        ...((punto.galeria ?? [])
-          .filter((url) => url !== punto.imagen)
-          .map((url) => ({ url, titulo: punto.titulo, descripcion: "" }))),
-      ],
+      audio_titulo: punto.audioTitulo || undefined,
+      modelo_3d: punto.modelo3d || undefined,
+      imagenes,
     },
     geometry: {
       type: "Point",
@@ -252,13 +262,19 @@ function puntoAHitoExtendido(punto: PuntoInteres, index: number): HitoExtendido 
 function hitoExtendidoAPunto(hito: HitoExtendido): PuntoInteres {
   const p = hito.properties;
   const [longitud, latitud] = hito.geometry.coordinates;
+
+  // Mapea la categoría de Angostura al codigo_identificador de capa_tematica.
+  // Las categorías Energética/Turística/Ecológica/Histórica se insertaron en 003.sql
+  // con ese mismo nombre como codigo_identificador.
+  const capaValida = (p.categoria?.toLowerCase() as PuntoInteres["capa"]) ?? "agua";
+
   return {
     id: p.id_hito,
     titulo: p.titulo,
     resumen: p.descripcion_corta,
     contenido: p.contenido_didactico,
-    capa: (p.categoria?.toLowerCase() as PuntoInteres["capa"]) ?? "agua",
-    lugar: p.sector,
+    capa: capaValida,
+    lugar: p.sector ?? "",
     latitud,
     longitud,
     icono: p.icono as PuntoInteres["icono"],
@@ -267,6 +283,18 @@ function hitoExtendidoAPunto(hito: HitoExtendido): PuntoInteres {
     galeria: (p.imagenes ?? []).map((img) => img.url),
     audioUrl: p.audio_url ?? "",
     duracionAudio: "",
+    // Campos extra
+    sector: p.sector,
+    horarioAcceso: p.horario_acceso,
+    estadoRuta: p.estado_ruta,
+    audioTitulo: p.audio_titulo,
+    modelo3d: p.modelo_3d,
+    imagenesCompletas: (p.imagenes ?? []).map((img) => ({
+      url: img.url,
+      titulo: img.titulo ?? "",
+      descripcion: img.descripcion ?? "",
+      audio_url: img.audio_url ?? "",
+    })),
   };
 }
 
