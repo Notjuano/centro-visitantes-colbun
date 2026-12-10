@@ -2,8 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import MiniMapaSelector from "@/components/admin/MiniMapaSelector";
 import {
+  AlertTriangle,
+  XCircle,
   Box,
+  CheckCircle2,
   Compass,
   ExternalLink,
   ImagePlus,
@@ -181,7 +185,6 @@ const [autorizado, setAutorizado] = useState(false);
   const [nuevaCatColor, setNuevaCatColor] = useState("#EC4899");
   const [nuevaCatIcono, setNuevaCatIcono] = useState("✨");
 
-  const [mensajeToast, setMensajeToast] = useState<string | null>(null);
 
   useEffect(() => {
     setHitos(obtenerHitos());
@@ -189,11 +192,28 @@ const [autorizado, setAutorizado] = useState(false);
     setConfigMapa(obtenerConfigMapa());
   }, []);
 
-  const mostrarNotificacion = (texto: string) => {
-    setMensajeToast(texto);
-    setTimeout(() => setMensajeToast(null), 3500);
-  };
+  const [alerta, setAlerta] = useState<{
+    tipo: "exito" | "advertencia" | "error";
+    titulo: string;
+    detalle: string;
+  } | null>(null);
 
+  const [confirmacion, setConfirmacion] = useState<{
+    titulo: string;
+    mensaje: string;
+    textoConfirmar: string;
+    peligroso?: boolean;
+    onConfirmar: () => void;
+  } | null>(null);
+
+  const mostrarNotificacion = (
+    titulo: string,
+    tipo: "exito" | "advertencia" | "error" = "exito",
+    detalle: string = ""
+  ) => {
+    setAlerta({ titulo, tipo, detalle });
+  };
+  
   const metricas = useMemo(() => {
     const total = hitos.length;
     const conModelo3D = hitos.filter((h) => Boolean(h.properties.modelo_3d)).length;
@@ -302,6 +322,11 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
         ...form,
         imagenes: [...form.imagenes, ...nuevas].slice(0, 15),
       });
+      mostrarNotificacion(
+        archivos.length > 1 ? "Fotografías Añadidas" : "Fotografía Añadida",
+        "exito",
+        `Se cargaron ${archivos.length} imagen(es) en la galería de este hito.`
+      );
     } catch {
       setErrorForm("No se pudo procesar una de las imágenes. Intenta con JPG o PNG.");
     } finally {
@@ -342,6 +367,11 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
       ],
     });
     setUrlImagenInput("");
+    mostrarNotificacion(
+      "Enlace de Imagen Añadido",
+      "exito",
+      "La lámina externa quedó vinculada a la galería del hito."
+    );
   };
 
   const actualizarMetaImagen = (
@@ -365,6 +395,11 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     try {
       const dataUrl = await procesarAudioArchivo(file);
       actualizarMetaImagen(index, "audio_url", dataUrl);
+      mostrarNotificacion(
+        "Audio de Lámina Cargado",
+        "exito",
+        `El relato sonoro quedó asociado a la fotografía #${String(index + 1).padStart(2, "0")}.`
+      );
     } catch (err) {
       setErrorForm(
         err instanceof Error ? err.message : "No se pudo cargar el audio de la imagen."
@@ -380,31 +415,41 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
       ...form,
       imagenes: form.imagenes.filter((_, i) => i !== indice),
     });
+    mostrarNotificacion(
+      "Fotografía Removida",
+      "advertencia",
+      "La imagen fue quitada de la galería de este hito."
+    );
   };
 
   const [subiendoAudio, setSubiendoAudio] = useState(false);
 
-const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
-  if (!form || !e.target.files?.[0]) return;
-  const archivo = e.target.files[0];
-  setSubiendoAudio(true);
-  setErrorForm(null);
-  try {
-    const dataUrl = await procesarAudioArchivo(archivo);
-    setForm({
-      ...form,
-      audio_url: dataUrl,
-      audio_titulo: form.audio_titulo || archivo.name.replace(/\.[^/.]+$/, ""),
-    });
-  } catch (err) {
-    setErrorForm(
-      err instanceof Error ? err.message : "No se pudo procesar el archivo de audio."
-    );
-  } finally {
-    setSubiendoAudio(false);
-    e.target.value = "";
-  }
-};
+  const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!form || !e.target.files?.[0]) return;
+    const archivo = e.target.files[0];
+    setSubiendoAudio(true);
+    setErrorForm(null);
+    try {
+      const dataUrl = await procesarAudioArchivo(archivo);
+      setForm({
+        ...form,
+        audio_url: dataUrl,
+        audio_titulo: form.audio_titulo || archivo.name.replace(/\.[^/.]+$/, ""),
+      });
+      mostrarNotificacion(
+        "Audioguía Principal Cargada",
+        "exito",
+        `El archivo "${archivo.name}" quedó listo para reproducirse en sala.`
+      );
+    } catch (err) {
+      setErrorForm(
+        err instanceof Error ? err.message : "No se pudo procesar el archivo de audio."
+      );
+    } finally {
+      setSubiendoAudio(false);
+      e.target.value = "";
+    }
+  };
 
   const handleGuardarHito = (e: React.FormEvent) => {
     e.preventDefault();
@@ -460,27 +505,45 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
       listaActualizada = hitos.map((h) =>
         h.properties.id_hito === nuevoFeature.properties.id_hito ? nuevoFeature : h
       );
-      mostrarNotificacion(`Hito "${nuevoFeature.properties.titulo}" actualizado.`);
     } else {
       if (hitos.some((h) => h.properties.id_hito === nuevoFeature.properties.id_hito)) {
         setErrorForm(`Ya existe un hito con el ID "${nuevoFeature.properties.id_hito}".`);
         return;
       }
       listaActualizada = [...hitos, nuevoFeature];
-      mostrarNotificacion(`Hito "${nuevoFeature.properties.titulo}" creado en el mapa.`);
     }
 
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
     setModalAbierto(false);
+
+    mostrarNotificacion(
+      modoEdicion ? "Hito Territorial Actualizado" : "Nuevo Hito Publicado",
+      "exito",
+      modoEdicion
+        ? `Los cambios de "${nuevoFeature.properties.titulo}" ya se reflejan en el mapa de Parque Angostura.`
+        : `"${nuevoFeature.properties.titulo}" fue creado y ubicado correctamente en el catálogo territorial.`
+    );
   };
 
   const handleEliminarHito = (id: string, titulo: string) => {
-    if (!window.confirm(`¿Eliminar el hito "${titulo}"?`)) return;
-    const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
-    setHitos(listaActualizada);
-    guardarHitos(listaActualizada);
-    mostrarNotificacion(`Hito "${titulo}" eliminado.`);
+    setConfirmacion({
+      titulo: "¿Eliminar Hito Territorial?",
+      mensaje: `Estás a punto de eliminar "${titulo}". Esta acción lo quitará del mapa interactivo.`,
+      textoConfirmar: "Sí, Eliminar Hito",
+      peligroso: true,
+      onConfirmar: () => {
+        const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
+        setHitos(listaActualizada);
+        guardarHitos(listaActualizada);
+        setConfirmacion(null);
+        mostrarNotificacion(
+          "Hito Eliminado",
+          "advertencia",
+          `Se removió "${titulo}" del catálogo territorial.`
+        );
+      },
+    });
   };
 
   // --- ACCIONES CATEGORÍAS ---
@@ -490,7 +553,11 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!nombreLimpio) return;
 
     if (categorias.some((c) => c.nombre.toLowerCase() === nombreLimpio.toLowerCase())) {
-      mostrarNotificacion("Esa categoría ya existe.");
+      mostrarNotificacion(
+        "Categoría Duplicada",
+        "error",
+        `Ya existe una categoría llamada "${nombreLimpio}" en el sistema.`
+      );
       return;
     }
 
@@ -505,39 +572,82 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setCategorias(actualizadas);
     guardarCategorias(actualizadas);
     setNuevaCatNombre("");
-    mostrarNotificacion(`Categoría "${nombreLimpio}" agregada al mapa.`);
+    mostrarNotificacion(
+      "Categoría Creada",
+      "exito",
+      `La categoría "${nombreLimpio}" ya está disponible para clasificar hitos.`
+    );
   };
 
   const handleEliminarCategoria = (cat: CategoriaItem) => {
     if (categorias.length <= 1) {
-      mostrarNotificacion("Debe existir al menos una categoría.");
+      mostrarNotificacion(
+        "Acción No Permitida",
+        "error",
+        "Debe existir al menos una categoría activa en el mapa."
+      );
       return;
     }
     const enUso = hitos.filter((h) => h.properties.categoria === cat.nombre).length;
     if (enUso > 0) {
-      mostrarNotificacion(`No se puede eliminar: hay ${enUso} hito(s) usando "${cat.nombre}".`);
+      mostrarNotificacion(
+        "Categoría en Uso",
+        "error",
+        `No puedes eliminar "${cat.nombre}" porque hay ${enUso} hito(s) asignados a ella.`
+      );
       return;
     }
-    const actualizadas = categorias.filter((c) => c.id !== cat.id);
-    setCategorias(actualizadas);
-    guardarCategorias(actualizadas);
-    mostrarNotificacion(`Categoría "${cat.nombre}" eliminada.`);
+
+    setConfirmacion({
+      titulo: "¿Eliminar Categoría?",
+      mensaje: `Se quitará "${cat.nombre}" de los filtros disponibles en el mapa y el panel.`,
+      textoConfirmar: "Sí, Eliminar",
+      peligroso: true,
+      onConfirmar: () => {
+        const actualizadas = categorias.filter((c) => c.id !== cat.id);
+        setCategorias(actualizadas);
+        guardarCategorias(actualizadas);
+        setConfirmacion(null);
+        mostrarNotificacion(
+          "Categoría Eliminada",
+          "advertencia",
+          `Se eliminó "${cat.nombre}" correctamente.`
+        );
+      },
+    });
   };
 
   // --- ACCIONES CONFIGURACIÓN ---
   const handleGuardarConfiguracion = (e: React.FormEvent) => {
     e.preventDefault();
     guardarConfigMapa(configMapa);
-    mostrarNotificacion("Encabezado del mapa actualizado.");
+    mostrarNotificacion(
+      "Identidad del Mapa Actualizada",
+      "exito",
+      "El título y subtítulo institucional de Parque Angostura fueron guardados."
+    );
   };
 
   const handleRestaurarTodo = () => {
-    if (!window.confirm("¿Restaurar hitos, categorías y ajustes originales de fábrica?")) return;
-    restaurarTodoOriginal();
-    setHitos(obtenerHitos());
-    setCategorias(obtenerCategorias());
-    setConfigMapa(obtenerConfigMapa());
-    mostrarNotificacion("Sistema restaurado a los valores originales.");
+    setConfirmacion({
+      titulo: "¿Restaurar Valores de Fábrica?",
+      mensaje:
+        "Se restablecerán los 12 hitos oficiales, las categorías base y los textos institucionales de Parque Angostura.",
+      textoConfirmar: "Sí, Restaurar Base",
+      peligroso: true,
+      onConfirmar: () => {
+        restaurarTodoOriginal();
+        setHitos(obtenerHitos());
+        setCategorias(obtenerCategorias());
+        setConfigMapa(obtenerConfigMapa());
+        setConfirmacion(null);
+        mostrarNotificacion(
+          "Base Territorial Restaurada",
+          "exito",
+          "Se cargaron nuevamente los datos originales de Parque Angostura."
+        );
+      },
+    });
   };
 
   if (verificandoSesion) {
@@ -732,10 +842,201 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
         </div>
       </header>
 
-      {/* Notificación Toast */}
-      {mensajeToast && (
-        <div className="fixed bottom-6 right-6 z-50 rounded-xl border border-[#c8aa6e] bg-[#0a111a] px-5 py-3 text-sm font-medium text-[#f0e6d2] shadow-2xl">
-          ✓ {mensajeToast}
+{/* Alerta Central Institucional (Estilo SweetAlert) */}
+      {alerta && (
+        <div
+          onClick={() => setAlerta(null)}
+          className="animate-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`animate-modal-pop relative w-full max-w-md overflow-hidden rounded-3xl border bg-gradient-to-b from-[#111927] via-[#0b111c] to-[#070b12] p-7 text-center shadow-[0_25px_70px_rgba(0,0,0,0.9)] ${
+              alerta.tipo === "error"
+                ? "border-red-500/60"
+                : alerta.tipo === "advertencia"
+                ? "border-amber-500/60"
+                : "border-[#c8aa6e]/70"
+            }`}
+          >
+            {/* Franja superior luminosa */}
+            <div
+              className={`absolute inset-x-0 top-0 h-1.5 ${
+                alerta.tipo === "error"
+                  ? "bg-gradient-to-r from-red-600 via-rose-400 to-red-600"
+                  : alerta.tipo === "advertencia"
+                  ? "bg-gradient-to-r from-amber-600 via-yellow-400 to-amber-600"
+                  : "bg-gradient-to-r from-[#8f743e] via-[#f0e6d2] to-[#c8aa6e]"
+              }`}
+            />
+
+            {/* Ícono central grande con halo */}
+            <div
+              className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border-2 shadow-lg ${
+                alerta.tipo === "error"
+                  ? "border-red-500/50 bg-red-500/15 text-red-400 shadow-red-500/20"
+                  : alerta.tipo === "advertencia"
+                  ? "border-amber-500/50 bg-amber-500/15 text-amber-400 shadow-amber-500/20"
+                  : "border-[#c8aa6e]/60 bg-[#c8aa6e]/15 text-[#c8aa6e] shadow-[#c8aa6e]/25"
+              }`}
+            >
+              {alerta.tipo === "error" ? (
+                <XCircle className="h-9 w-9" />
+              ) : alerta.tipo === "advertencia" ? (
+                <AlertTriangle className="h-9 w-9" />
+              ) : (
+                <CheckCircle2 className="h-9 w-9" />
+              )}
+            </div>
+
+            {/* Etiqueta de estado */}
+            <span
+              className={`inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${
+                alerta.tipo === "error"
+                  ? "bg-red-500/20 text-red-300"
+                  : alerta.tipo === "advertencia"
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "bg-[#c8aa6e]/20 text-[#c8aa6e]"
+              }`}
+            >
+              {alerta.tipo === "error"
+                ? "Acción No Permitida"
+                : alerta.tipo === "advertencia"
+                ? "Registro Actualizado"
+                : "Operación Completada"}
+            </span>
+
+            {/* Título y descripción */}
+            <h3 className="mt-3 font-serif text-xl font-bold text-[#f0e6d2]">
+              {alerta.titulo}
+            </h3>
+
+            {alerta.detalle && (
+              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                {alerta.detalle}
+              </p>
+            )}
+
+            {/* Botón Continuar */}
+            <div className="mt-6">
+              <button
+                type="button"
+                onClick={() => setAlerta(null)}
+                className={`w-full rounded-xl py-2.5 text-sm font-bold tracking-wide transition cursor-pointer ${
+                  alerta.tipo === "error"
+                    ? "bg-red-600 text-white hover:bg-red-500"
+                    : alerta.tipo === "advertencia"
+                    ? "bg-amber-500 text-[#090e16] hover:bg-amber-400"
+                    : "bg-[#c8aa6e] text-[#090e16] hover:bg-[#dfc184]"
+                }`}
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Confirmación Estilizado */}
+      {confirmacion && (
+        <div
+          onClick={() => setConfirmacion(null)}
+          className="animate-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-pop relative w-full max-w-md overflow-hidden rounded-3xl border border-[#c8aa6e]/50 bg-gradient-to-b from-[#111927] to-[#080c14] p-7 text-center shadow-[0_25px_70px_rgba(0,0,0,0.9)]"
+          >
+            <div
+              className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border-2 shadow-lg ${
+                confirmacion.peligroso
+                  ? "border-red-500/50 bg-red-500/15 text-red-400 shadow-red-500/20"
+                  : "border-[#c8aa6e]/50 bg-[#c8aa6e]/15 text-[#c8aa6e]"
+              }`}
+            >
+              <AlertTriangle className="h-9 w-9" />
+            </div>
+
+            <span className="inline-block rounded-full bg-red-500/20 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-red-300">
+              Confirmar Acción
+            </span>
+
+            <h3 className="mt-3 font-serif text-xl font-bold text-[#f0e6d2]">
+              {confirmacion.titulo}
+            </h3>
+
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {confirmacion.mensaje}
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmacion(null)}
+                className="flex-1 rounded-xl border border-slate-700 py-2.5 text-sm font-semibold text-slate-300 transition hover:bg-slate-800/70 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmacion.onConfirmar}
+                className={`flex-1 rounded-xl py-2.5 text-sm font-bold transition cursor-pointer ${
+                  confirmacion.peligroso
+                    ? "bg-red-600 text-white hover:bg-red-500"
+                    : "bg-[#c8aa6e] text-[#090e16] hover:bg-[#dfc184]"
+                }`}
+              >
+                {confirmacion.textoConfirmar}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Confirmación Estilizado */}
+      {confirmacion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-[#c8aa6e]/50 bg-[#0a111a] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
+                  confirmacion.peligroso
+                    ? "border-red-500/50 bg-red-500/15 text-red-400"
+                    : "border-[#c8aa6e]/50 bg-[#c8aa6e]/15 text-[#c8aa6e]"
+                }`}
+              >
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-serif text-lg font-bold text-[#f0e6d2]">
+                  {confirmacion.titulo}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                  {confirmacion.mensaje}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 border-t border-slate-800 pt-4">
+              <button
+                type="button"
+                onClick={() => setConfirmacion(null)}
+                className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmacion.onConfirmar}
+                className={`rounded-lg px-4 py-2 text-xs font-bold transition cursor-pointer ${
+                  confirmacion.peligroso
+                    ? "bg-red-600 text-white hover:bg-red-500"
+                    : "bg-[#c8aa6e] text-[#090e16] hover:bg-[#d8bc82]"
+                }`}
+              >
+                {confirmacion.textoConfirmar}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1493,6 +1794,18 @@ const handleSubirAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
                   />
                 </div>
               </div>
+              <MiniMapaSelector
+                latitud={form.latitud}
+                longitud={form.longitud}
+                titulo={form.titulo}
+                colorHex={form.color_hex}
+                icono={form.icono}
+                hitosExistentes={hitos}
+                idHitoActual={modoEdicion ? form.id_hito : undefined}
+                onChangeCoordenadas={(lat, lon) =>
+                  setForm({ ...form, latitud: lat, longitud: lon })
+                }
+              />
 
               <div className="flex items-center justify-end gap-3 border-t border-slate-800 pt-4">
                 <button
