@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HitoFeature } from "@/data/hitosAngostura";
 import type { DestacadoItem } from "./PanelHito";
 
@@ -15,6 +15,13 @@ interface GaleriaHitoModalProps {
   onActividad: () => void;
 }
 
+// Degradados lineales oficiales en 45° según Manual de Marca Colbún (sección 1.10)
+const GRADIENTES_COLBUN = [
+  "linear-gradient(45deg, #3662B2 0%, #00B2E6 100%)",
+  "linear-gradient(45deg, #00B2E6 0%, #8ABB2F 100%)",
+  "linear-gradient(45deg, #FF8031 0%, #FFCD00 100%)",
+];
+
 export default function GaleriaHitoModal({
   hito,
   destacados,
@@ -26,247 +33,286 @@ export default function GaleriaHitoModal({
   onActividad,
 }: GaleriaHitoModalProps) {
   const textoScrollRef = useRef<HTMLDivElement | null>(null);
-  const actual = destacados[indiceDestacado];
-  const imagenUrl = (hito as { imagen_url?: string }).imagen_url;
+  const [imgError, setImgError] = useState(false);
 
-  // Vuelve el scroll del texto arriba cada vez que cambias de lámina
+  const actual = destacados[indiceDestacado];
+  const imagenUrl =
+    actual?.imageUrl || (hito as { imagen_url?: string }).imagen_url;
+  const mostrarFotoReal = Boolean(imagenUrl) && !imgError;
+
+  const fondoLamina =
+    GRADIENTES_COLBUN[indiceDestacado % GRADIENTES_COLBUN.length];
+
+  // Vuelve el scroll arriba y reinicia estado de imagen al cambiar de lámina o hito
   useEffect(() => {
     if (textoScrollRef.current) {
       textoScrollRef.current.scrollTop = 0;
     }
-  }, [indiceDestacado]);
+    setImgError(false);
+  }, [indiceDestacado, hito.id_hito]);
 
   return (
     <div
       onClick={onCerrar}
-      className="fixed inset-0 z-40 bg-[#050a10]/60 backdrop-blur-md flex flex-col justify-between p-4 sm:p-6 md:p-8 lg:p-10 overflow-y-auto animate-in fade-in duration-300"
+      className="fixed inset-0 z-40 bg-[#3662B2]/25 backdrop-blur-md flex flex-col px-4 sm:px-6 md:px-8 pt-4 sm:pt-6 pb-40 md:pb-44 overflow-y-auto animate-in fade-in duration-300"
     >
-      <div className="w-full max-w-[1440px] mx-auto flex-1 flex flex-col justify-between gap-4 md:gap-6 pointer-events-none">
-        {/* Barra superior flotante */}
+      {/* Contenido principal centrado en la zona superior/media, despejado del dock inferior */}
+      <div className="w-full max-w-[1380px] mx-auto my-auto flex flex-col gap-3.5 md:gap-4 pointer-events-none">
+        {/* Barra superior puramente informativa (sin botones arriba para no exigir estirarse) */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto flex items-center justify-between bg-[#090f18]/88 backdrop-blur-xl border border-[#c8aa6e]/35 rounded-2xl px-5 py-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
+          className="pointer-events-auto relative overflow-hidden flex items-center justify-between gap-4 bg-white/95 backdrop-blur-xl border border-white/90 rounded-2xl pl-6 pr-5 py-3.5 shadow-[0_14px_34px_rgba(16,38,84,0.2)]"
         >
+          <span
+            className="absolute left-0 top-0 bottom-0 w-1.5"
+            style={{
+              backgroundImage:
+                "linear-gradient(45deg, #3662B2 0%, #00B2E6 55%, #8ABB2F 100%)",
+            }}
+          />
+
           <div className="flex items-center gap-3.5">
             <div
-              className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center border border-[#c8aa6e]/70 bg-[#0a111a] text-2xl"
+              className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center border-2 border-[#00B2E6]/40 bg-[#f1f6fb] text-2xl"
               style={{
-                boxShadow: `0 0 18px ${hito.color_hex}44`,
+                boxShadow: `0 0 14px ${hito.color_hex}33`,
               }}
             >
               {hito.icono}
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-[0.28em] text-[#c8aa6e] font-semibold">
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[#00B2E6] font-bold">
                 ARCHIVO TERRITORIAL • {hito.sector}
               </p>
-              <h2 className="font-serif text-base sm:text-lg md:text-xl font-bold uppercase tracking-[0.1em] text-[#f0e6d2]">
+              <h2 className="text-base sm:text-lg md:text-xl font-extrabold uppercase tracking-[0.04em] text-[#3662B2]">
                 {hito.titulo}
               </h2>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onCerrar}
-            className="w-11 h-11 rounded-xl bg-[#0a111a] hover:bg-[#162231] border border-[#c8aa6e]/70 text-[#c8aa6e] hover:text-white flex items-center justify-center text-lg font-bold cursor-pointer active:scale-95 transition"
-            title="Volver al mapa"
-          >
-            ✕
-          </button>
+          <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f1f6fb] border border-[#00B2E6]/25">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: hito.color_hex }}
+            />
+            <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#3662B2]">
+              {hito.categoria}
+            </span>
+          </div>
         </div>
 
-        {/* TARJETA VITRINA UNIFICADA (Altura fija en escritorio para que nada salte) */}
+        {/* TARJETA VITRINA UNIFICADA (100% contenido: fotografía limpia + lectura completa) */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto my-auto grid grid-cols-1 lg:grid-cols-12 w-full bg-[#090f18]/90 backdrop-blur-xl border border-[#c8aa6e]/40 rounded-2xl shadow-[0_25px_70px_rgba(0,0,0,0.85)] overflow-hidden lg:h-[62vh] lg:min-h-[480px] lg:max-h-[680px] transition-all duration-300"
+          className="pointer-events-auto grid grid-cols-1 lg:grid-cols-12 w-full bg-white border border-white/90 rounded-2xl shadow-[0_24px_60px_rgba(16,38,84,0.26)] overflow-hidden lg:h-[60vh] xl:h-[64vh] lg:min-h-[420px] lg:max-h-[680px] transition-all duration-300"
         >
-          {/* Columna Izquierda: Lienzo de Fotografía */}
+          {/* Columna Izquierda: Lienzo de Fotografía despejado */}
           <div
             className={`${
               imagenExpandida ? "lg:col-span-12" : "lg:col-span-7 xl:col-span-8"
-            } relative h-[320px] sm:h-[380px] lg:h-full flex flex-col justify-between p-5 md:p-7 overflow-hidden border-b lg:border-b-0 ${
-              imagenExpandida ? "" : "lg:border-r border-[#c8aa6e]/25"
+            } relative h-[300px] sm:h-[380px] lg:h-full flex flex-col justify-between p-5 md:p-7 overflow-hidden border-b lg:border-b-0 ${
+              imagenExpandida ? "" : "lg:border-r border-[#00B2E6]/25"
             } transition-all duration-300`}
             style={{
-              backgroundImage: actual?.gradient,
+              backgroundImage: fondoLamina,
             }}
           >
-            {/* Cabecera de la foto */}
+            {/* Fotografía HD real cuando exista una ruta válida configurada en el backoffice */}
+            {mostrarFotoReal && (
+              <>
+                <img
+                  src={imagenUrl}
+                  alt={actual?.titulo || hito.titulo}
+                  onError={() => setImgError(true)}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/20 pointer-events-none" />
+              </>
+            )}
+
+            {/* Etiquetas informativas discretas arriba */}
             <div className="relative z-10 flex items-center justify-between gap-2">
-              <span className="px-3.5 py-1.5 rounded-lg bg-black/65 border border-[#c8aa6e]/45 text-[11px] uppercase tracking-[0.22em] text-[#c8aa6e] font-bold">
+              <span className="px-3.5 py-1.5 rounded-lg bg-white/95 border border-white text-[11px] uppercase tracking-[0.2em] text-[#3662B2] font-extrabold shadow-sm">
                 LÁMINA {actual?.numero}
               </span>
-              <span className="text-xs text-slate-300/85 font-mono bg-black/40 px-2.5 py-1 rounded">
+              <span className="text-xs text-[#3662B2] font-bold bg-white/95 px-3 py-1.5 rounded-lg shadow-sm">
                 {hito.id_hito.toUpperCase()} • PARQUE ANGOSTURA
               </span>
             </div>
 
-            {/* Centro visual preparado para fotografía HD */}
-            <div className="relative z-10 my-auto flex flex-col items-center justify-center text-center py-6 px-4">
-              <div
-                className={`${
-                  imagenExpandida
-                    ? "w-32 h-32 text-6xl"
-                    : "w-24 h-24 md:w-28 md:h-28 text-5xl"
-                } rounded-full border-2 border-[#c8aa6e]/70 bg-[#0a111a]/85 flex items-center justify-center mb-4 shadow-[0_0_40px_rgba(200,170,110,0.3)] transition-all`}
-              >
-                {indiceDestacado === 0
-                  ? hito.icono
-                  : indiceDestacado === 1
-                  ? "🌲"
-                  : "🏔️"}
+            {/* Tarjeta de respaldo blanca nítida cuando todavía no hay foto cargada */}
+            {!mostrarFotoReal && (
+              <div className="relative z-10 my-auto flex flex-col items-center justify-center text-center py-4 px-4">
+                <div className="bg-white/95 backdrop-blur-md border border-white rounded-3xl px-8 py-7 shadow-[0_20px_45px_rgba(16,38,84,0.24)] flex flex-col items-center max-w-md w-full">
+                  <div
+                    className={`${
+                      imagenExpandida
+                        ? "w-24 h-24 text-5xl"
+                        : "w-20 h-20 text-4xl"
+                    } rounded-full border-2 border-[#00B2E6]/40 bg-[#f1f6fb] flex items-center justify-center mb-4 shadow-inner transition-all`}
+                  >
+                    {indiceDestacado === 0
+                      ? hito.icono
+                      : indiceDestacado === 1
+                      ? "🌲"
+                      : "🏔️"}
+                  </div>
+                  <p className="text-lg md:text-2xl font-extrabold uppercase tracking-[0.04em] text-[#3662B2] leading-tight">
+                    {actual?.titulo}
+                  </p>
+                  <span className="mt-3 inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#00B2E6]/10 border border-[#00B2E6]/30 text-[11px] uppercase tracking-[0.14em] text-[#3662B2] font-bold">
+                    <span className="w-2 h-2 rounded-full bg-[#00B2E6]" />
+                    Fotografía HD gestionada vía Backoffice
+                  </span>
+                </div>
               </div>
-              <p className="font-serif text-lg md:text-2xl font-bold uppercase tracking-[0.14em] text-[#fffdf7]">
-                {actual?.titulo}
-              </p>
-              <p className="text-xs uppercase tracking-[0.18em] text-[#c8aa6e]/90 mt-1.5">
-                Espacio preparado para fotografía HD (
-                {imagenUrl || "sin ruta configurada"})
-              </p>
-            </div>
+            )}
 
-            {/* Pie de la foto: Puntos indicadores + Botón Lightbox */}
-            <div className="relative z-10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 bg-black/45 px-3 py-2 rounded-full border border-white/10">
-                {destacados.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      onActividad();
-                      onChangeIndice(idx);
-                    }}
-                    className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                      indiceDestacado === idx
-                        ? "w-9 bg-[#c8aa6e]"
-                        : "w-2.5 bg-slate-500 hover:bg-slate-300"
-                    }`}
-                    title={`Ir a lámina ${idx + 1}`}
-                  />
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onActividad();
-                  onToggleExpandir();
-                }}
-                className="px-4 py-2.5 rounded-xl bg-black/75 hover:bg-[#162231] border border-[#c8aa6e]/55 text-[#f0e6d2] flex items-center gap-2 text-xs font-bold uppercase tracking-wider cursor-pointer active:scale-95 transition"
-                title={
-                  imagenExpandida
-                    ? "Mostrar columna de texto"
-                    : "Ampliar fotografía sin texto"
-                }
-              >
-                <span>{imagenExpandida ? "🗗" : "⛶"}</span>
-                <span>
-                  {imagenExpandida ? "Ver con texto" : "Ampliar foto"}
-                </span>
-              </button>
-            </div>
+            {/* Espacio inferior limpio para equilibrar el encuadre */}
+            <div className="h-2" />
           </div>
 
-          {/* Columna Derecha: Encabezado fijo + Texto con scroll interno + Botones anclados abajo */}
+          {/* Columna Derecha: Lectura completa y descansada */}
           {!imagenExpandida && (
-            <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-[340px] lg:h-full min-h-0 p-6 md:p-8 bg-[#0b121c]/80">
-              {/* 1. Encabezado fijo arriba */}
+            <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-[300px] lg:h-full min-h-0 p-6 md:p-8 bg-white">
               <div className="shrink-0">
-                <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#c8aa6e] block mb-2">
+                <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-[#00B2E6] block mb-2">
                   {actual?.numero}
                 </span>
 
-                <h3 className="font-serif text-2xl xl:text-3xl font-bold uppercase tracking-[0.06em] text-white leading-tight">
+                <h3 className="text-2xl xl:text-3xl font-extrabold uppercase tracking-[0.03em] text-[#3662B2] leading-tight">
                   {actual?.titulo}
                 </h3>
 
-                <p className="text-[11px] uppercase tracking-[0.2em] text-[#c8aa6e] font-semibold mt-1.5">
+                <p className="text-xs uppercase tracking-[0.16em] text-[#8ABB2F] font-bold mt-1.5">
                   {actual?.subtitulo}
                 </p>
 
-                <div className="h-[1px] w-16 bg-[#c8aa6e]/55 mt-4 mb-4" />
+                <div
+                  className="h-1 w-16 mt-4 mb-5 rounded-full"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(45deg, #3662B2 0%, #00B2E6 100%)",
+                  }}
+                />
               </div>
 
-              {/* 2. Área de relato en posición fija con scroll interno si el texto es largo */}
               <div
                 ref={textoScrollRef}
                 onScroll={onActividad}
-                className="flex-1 min-h-0 overflow-y-auto pr-2 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-slate-900/50 [&::-webkit-scrollbar-thumb]:bg-[#c8aa6e]/50 [&::-webkit-scrollbar-thumb]:rounded-full"
+                className="flex-1 min-h-0 overflow-y-auto pr-2 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-[#f1f5f9] [&::-webkit-scrollbar-thumb]:bg-[#00B2E6]/60 [&::-webkit-scrollbar-thumb]:rounded-full"
               >
-                <p className="text-sm md:text-base text-slate-200 leading-relaxed">
+                <p className="text-sm md:text-base font-normal text-[#706F6F] leading-relaxed">
                   {actual?.relato}
                 </p>
-              </div>
-
-              {/* 3. Botones siempre clavados en el borde inferior */}
-              <div className="shrink-0 pt-5 mt-4 border-t border-[#c8aa6e]/20 grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onActividad();
-                    onChangeIndice(
-                      (indiceDestacado - 1 + destacados.length) %
-                        destacados.length
-                    );
-                  }}
-                  className="w-full py-3.5 px-4 rounded-xl bg-[#0a111a] hover:bg-[#162231] border border-[#c8aa6e]/50 text-xs md:text-sm font-bold uppercase tracking-widest text-[#f0e6d2] cursor-pointer active:scale-95 transition"
-                >
-                  ← Anterior
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    onActividad();
-                    onChangeIndice((indiceDestacado + 1) % destacados.length);
-                  }}
-                  className="w-full py-3.5 px-4 rounded-xl bg-[#c8aa6e] hover:bg-[#d8bc82] text-xs md:text-sm font-bold uppercase tracking-widest text-[#090e16] cursor-pointer active:scale-95 transition"
-                >
-                  Siguiente →
-                </button>
               </div>
             </div>
           )}
         </div>
+      </div>
 
-        {/* Barra inferior flotante: Selector de láminas + Cierre cómodo */}
+      {/* DOCK FIJO ABAJO AL CENTRO (misma altura exacta que el dock del mapa) */}
+      <div className="fixed bottom-4 md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 w-full max-w-[96vw] pointer-events-none">
+        {/* Fila 1: Navegación, zoom de fotografía y cierre */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto max-w-5xl mx-auto w-full bg-[#090f18]/88 backdrop-blur-xl border border-[#c8aa6e]/35 rounded-2xl p-2.5 flex flex-col sm:flex-row items-center gap-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
+          className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-xl border border-white/90 px-2.5 py-2 rounded-full shadow-[0_14px_34px_rgba(16,38,84,0.22),0_0_0_1px_rgba(0,178,230,0.22)]"
         >
-          <div className="grid grid-cols-3 gap-2.5 flex-1 w-full">
-            {destacados.map((item, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => {
-                  onActividad();
-                  onChangeIndice(idx);
-                }}
-                className={`p-3 rounded-xl border text-left transition cursor-pointer active:scale-[0.98] ${
-                  indiceDestacado === idx
-                    ? "bg-[#162231] border-[#c8aa6e] shadow-md"
-                    : "bg-[#0a111a]/70 border-slate-800/90 opacity-65 hover:opacity-100"
-                }`}
-              >
-                <span className="text-[10px] font-bold text-[#c8aa6e] block">
-                  {item.numero}
-                </span>
-                <span className="font-serif text-xs md:text-sm font-bold uppercase text-white line-clamp-1">
-                  {item.titulo}
-                </span>
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onActividad();
+              onChangeIndice(
+                (indiceDestacado - 1 + destacados.length) % destacados.length
+              );
+            }}
+            className="px-4 sm:px-5 py-2.5 rounded-full bg-[#f1f6fb] hover:bg-[#00B2E6]/15 text-[#3662B2] text-xs md:text-sm font-extrabold uppercase tracking-wider cursor-pointer active:scale-95 transition-colors"
+          >
+            ← Anterior
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onActividad();
+              onToggleExpandir();
+            }}
+            style={{
+              backgroundImage: imagenExpandida
+                ? "linear-gradient(45deg, #00B2E6 0%, #8ABB2F 100%)"
+                : "linear-gradient(45deg, #3662B2 0%, #00B2E6 100%)",
+            }}
+            className="px-5 sm:px-6 py-2.5 rounded-full text-white text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-[0_6px_16px_rgba(0,178,230,0.35)] hover:brightness-110 cursor-pointer active:scale-95 transition flex items-center gap-2"
+          >
+            <span>{imagenExpandida ? "🗗" : "⛶"}</span>
+            <span>{imagenExpandida ? "Ver con texto" : "Ampliar foto"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onActividad();
+              onChangeIndice((indiceDestacado + 1) % destacados.length);
+            }}
+            className="px-4 sm:px-5 py-2.5 rounded-full bg-[#f1f6fb] hover:bg-[#00B2E6]/15 text-[#3662B2] text-xs md:text-sm font-extrabold uppercase tracking-wider cursor-pointer active:scale-95 transition-colors"
+          >
+            Siguiente →
+          </button>
+
+          <div className="hidden sm:block h-6 w-[1px] bg-[#3662B2]/15 mx-1" />
 
           <button
             type="button"
             onClick={onCerrar}
-            className="shrink-0 w-full sm:w-auto px-6 py-4 rounded-xl bg-[#c8aa6e] hover:bg-[#d8bc82] text-[#090e16] text-xs md:text-sm font-extrabold uppercase tracking-[0.16em] cursor-pointer active:scale-95 transition"
+            className="px-5 sm:px-6 py-2.5 rounded-full bg-[#FF8031] hover:bg-[#e56d22] text-white text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-md cursor-pointer active:scale-95 transition flex items-center gap-1.5"
           >
-            ✕ Cerrar Galería
+            <span>✕</span>
+            <span>Cerrar Galería</span>
           </button>
+        </div>
+
+        {/* Fila 2: Selector directo de láminas centrado debajo */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto w-full max-w-3xl bg-white/95 backdrop-blur-xl border border-white/90 rounded-2xl p-1.5 shadow-[0_16px_38px_rgba(16,38,84,0.26),0_0_0_1px_rgba(0,178,230,0.22)]"
+        >
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            {destacados.map((item, idx) => {
+              const activo = indiceDestacado === idx;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    onActividad();
+                    onChangeIndice(idx);
+                  }}
+                  className={`px-3.5 py-2.5 rounded-xl border text-left transition cursor-pointer active:scale-[0.98] ${
+                    activo
+                      ? "bg-[#00B2E6]/15 border-[#00B2E6] shadow-sm"
+                      : "bg-transparent hover:bg-[#f1f6fb] border-transparent"
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-extrabold block ${
+                      activo ? "text-[#00B2E6]" : "text-[#706F6F]"
+                    }`}
+                  >
+                    {item.numero}
+                  </span>
+                  <span
+                    className={`text-xs md:text-sm uppercase line-clamp-1 ${
+                      activo
+                        ? "font-extrabold text-[#3662B2]"
+                        : "font-bold text-[#706F6F]"
+                    }`}
+                  >
+                    {item.titulo}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

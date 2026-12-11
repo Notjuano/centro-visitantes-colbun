@@ -1,5 +1,12 @@
 export type CategoriaHito = "Energética" | "Turística" | "Ecológica" | "Histórica";
 
+export const COLORES_CATEGORIA_COLBUN: Record<CategoriaHito, string> = {
+  Energética: "#3662B2", // Azul Secundario Colbún
+  Turística: "#FF8031",  // Naranja Primario Colbún
+  Ecológica: "#8ABB2F",  // Verde Primario Colbún
+  Histórica: "#FFCD00",  // Amarillo Secundario Colbún
+};
+
 export interface HitoFeature {
   type: "Feature";
   properties: {
@@ -35,7 +42,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Centro de Visitantes Colbún",
         sector: "Quilaco",
         categoria: "Turística",
-        color_hex: "#F59E0B",
+        color_hex: "#FF8031",
         icono: "🏛️",
         descripcion_corta: "Núcleo de recepción y mediación en la ribera suroriental del embalse.",
         contenido_didactico:
@@ -54,7 +61,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Central y Muro de Presa Angostura",
         sector: "Confluencia Biobío",
         categoria: "Energética",
-        color_hex: "#3B82F6",
+        color_hex: "#3662B2",
         icono: "⚡",
         descripcion_corta: "Generación renovable (323 MW) en el vértice de confluencia Biobío-Huequecura.",
         contenido_didactico:
@@ -74,7 +81,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Mirador Huequecura",
         sector: "Santa Bárbara",
         categoria: "Ecológica",
-        color_hex: "#10B981",
+        color_hex: "#8ABB2F",
         icono: "🔭",
         descripcion_corta: "Balcón panorámico occidental frente a la confluencia y el muro de presa.",
         contenido_didactico:
@@ -93,7 +100,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Santuario y Mirador San Sebastián",
         sector: "Santa Bárbara",
         categoria: "Histórica",
-        color_hex: "#A855F7",
+        color_hex: "#FFCD00",
         icono: "⛩️",
         descripcion_corta: "Hito espiritual y mirador en la cima de la península central.",
         contenido_didactico:
@@ -112,7 +119,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Camping y Playa Los Notros",
         sector: "Santa Bárbara",
         categoria: "Turística",
-        color_hex: "#F59E0B",
+        color_hex: "#FF8031",
         icono: "⛺",
         descripcion_corta: "Balneario y zona de acampada en la ribera oriental de la península.",
         contenido_didactico:
@@ -131,7 +138,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Puente Colgante Río Huequecura",
         sector: "Santa Bárbara",
         categoria: "Histórica",
-        color_hex: "#A855F7",
+        color_hex: "#FFCD00",
         icono: "🌉",
         descripcion_corta: "Pasarela patrimonial suspendida sobre la garganta norte del Huequecura.",
         contenido_didactico:
@@ -150,7 +157,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Espacio Arboretum",
         sector: "Santa Bárbara",
         categoria: "Ecológica",
-        color_hex: "#10B981",
+        color_hex: "#8ABB2F",
         icono: "🌳",
         descripcion_corta: "Santuario botánico de conservación de flora nativa precordillerana.",
         contenido_didactico:
@@ -170,7 +177,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Sendero Huequecura (Los Copihues)",
         sector: "Santa Bárbara",
         categoria: "Ecológica",
-        color_hex: "#10B981",
+        color_hex: "#8ABB2F",
         icono: "🌺",
         descripcion_corta: "Ruta pedestre de 2,5 km bajo bosque nativo en la ribera oeste.",
         contenido_didactico:
@@ -190,7 +197,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Playa de Libre Acceso Quilaco",
         sector: "Quilaco",
         categoria: "Turística",
-        color_hex: "#F59E0B",
+        color_hex: "#FF8031",
         icono: "🏖️",
         descripcion_corta: "Balneario público gratuito con arena dorada, muelles, kayak y quitasoles.",
         contenido_didactico:
@@ -209,7 +216,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Zona de Avistamiento de Aves y Puente Biobío",
         sector: "Confluencia Biobío",
         categoria: "Ecológica",
-        color_hex: "#10B981",
+        color_hex: "#8ABB2F",
         icono: "🦆",
         descripcion_corta: "Humedal ornitológico y viaducto sobre el brazo noreste del río Biobío.",
         contenido_didactico:
@@ -228,7 +235,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Subestación S/E Los Notros",
         sector: "Quilaco",
         categoria: "Energética",
-        color_hex: "#3B82F6",
+        color_hex: "#3662B2",
         icono: "🔋",
         descripcion_corta: "Patio de alta tensión aguas abajo del muro de presa Angostura.",
         contenido_didactico:
@@ -247,7 +254,7 @@ export const HITOS_ANGOSTURA_MOCK: HitoGeoJSON = {
         titulo: "Artesanía, Mieles, Domos y Ruca Urkutun",
         sector: "Quilaco",
         categoria: "Histórica",
-        color_hex: "#A855F7",
+        color_hex: "#FFCD00",
         icono: "🍯",
         descripcion_corta: "Emprendedores locales, Capital Nacional de la Miel y cultura Pehuenche.",
         contenido_didactico:

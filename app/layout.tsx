@@ -1,17 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk, Inter } from "next/font/google";
+import { Montserrat } from "next/font/google";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
+const montserrat = Montserrat({
   subsets: ["latin"],
-  variable: "--font-display",
-  display: "swap"
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-body",
-  display: "swap"
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-montserrat",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -20,24 +15,24 @@ export const metadata: Metadata = {
     "Catálogo digital interactivo y gestión de experiencia del Centro de Visitantes Colbún: estaciones educativas, audio descriptivo y encuesta de satisfacción.",
   manifest: "/manifest.json",
   icons: {
-    icon: "/favicon.ico"
-  }
+    icon: "/favicon.ico",
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0F232A",
+  themeColor: "#00B2E6",
   width: "device-width",
-  initialScale: 1
+  initialScale: 1,
 };
 
 export default function RootLayout({
-  children
+  children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es">
-      <body className={`${spaceGrotesk.variable} ${inter.variable}`}>
+    <html lang="es" className={montserrat.variable}>
+      <body className={`${montserrat.className} antialiased`}>
         <a href="#contenido-principal" className="skip-link">
           Saltar al contenido principal
         </a>

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  COLORES_CATEGORIA_COLBUN,
   HITOS_ANGOSTURA_MOCK,
   type CategoriaHito,
   type HitoFeature,
@@ -42,6 +43,21 @@ export default function MapaTerritorial({
   const [galeriaAbierta, setGaleriaAbierta] = useState<boolean>(false);
   const [indiceDestacado, setIndiceDestacado] = useState<number>(0);
   const [imagenExpandida, setImagenExpandida] = useState<boolean>(false);
+
+  // Asegura la paleta corporativa Colbún en pines, ficha y galería incluso con registros previos en BD
+  const hitosNormalizados = useMemo(
+    () =>
+      hitos.features.map((feature) => ({
+        ...feature,
+        properties: {
+          ...feature.properties,
+          color_hex:
+            COLORES_CATEGORIA_COLBUN[feature.properties.categoria] ||
+            feature.properties.color_hex,
+        },
+      })),
+    [hitos.features]
+  );
 
   const registrarActividad = useCallback(() => {
     lastInteractionRef.current = Date.now();
@@ -162,11 +178,12 @@ export default function MapaTerritorial({
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className="relative w-screen h-[100dvh] overflow-hidden bg-[#132d21] select-none font-sans"
+      style={{ fontFamily: "var(--font-body)" }}
+      className="relative w-screen h-[100dvh] overflow-hidden bg-[#132d21] text-[#706F6F] select-none"
     >
       <LienzoMapa3D
         ref={lienzoRef}
-        hitos={hitos.features}
+        hitos={hitosNormalizados}
         modoReposo={modoReposo}
         categoriaActiva={categoriaActiva}
         hitoSeleccionado={hitoSeleccionado}
@@ -181,7 +198,7 @@ export default function MapaTerritorial({
       {!modoReposo && (
         <>
           <ControlesMapa
-            totalHitos={hitos.features.length}
+            totalHitos={hitosNormalizados.length}
             categoriaActiva={categoriaActiva}
             onSelectCategoria={(cat) => {
               registrarActividad();
