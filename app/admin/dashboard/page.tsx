@@ -43,6 +43,7 @@ import {
   restaurarTodoOriginal,
   sincronizarHitoConBD,
   eliminarHitoDeBD,
+  cargarHitosAngosturaDesdeAPI,
   type CategoriaItem,
   type ConfigMapa,
   type HitoExtendido,
@@ -189,7 +190,10 @@ const [autorizado, setAutorizado] = useState(false);
 
 
   useEffect(() => {
-    setHitos(obtenerHitos());
+    // Cargar hitos desde la BD (tabla hito_angostura) y sincronizar localStorage
+    cargarHitosAngosturaDesdeAPI().then(() => {
+      setHitos(obtenerHitos());
+    });
     setCategorias(obtenerCategorias());
     setConfigMapa(obtenerConfigMapa());
   }, []);

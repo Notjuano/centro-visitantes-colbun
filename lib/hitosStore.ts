@@ -338,21 +338,93 @@ export async function cargarHitosDesdeAPI(): Promise<void> {
 }
 
 /**
- * Envía un hito creado o editado a la API (upsert en PostgreSQL).
+ * Llama a /api/angostura/geojson (tabla hito_angostura), convierte los datos
+ * al formato HitoExtendido y los persiste en localStorage.
+ * Usado por el backoffice para sincronizar el listado con la BD real.
+ */
+export async function cargarHitosAngosturaDesdeAPI(): Promise<void> {
+  try {
+    const respuesta = await fetch("/api/angostura/geojson", { cache: "no-store" });
+    if (!respuesta.ok) return;
+
+    const coleccion = await respuesta.json() as {
+      type: string;
+      features: Array<{
+        type: string;
+        geometry: { type: string; coordinates: [number, number] };
+        properties: {
+          id_hito: string;
+          titulo: string;
+          sector: string;
+          categoria: string;
+          color_hex: string;
+          icono: string;
+          descripcion_corta: string;
+          contenido_didactico: string;
+          horario_acceso: string;
+          estado_ruta: string;
+          modelo_3d?: string;
+          audio_url?: string;
+          audio_titulo?: string;
+          imagenes?: Array<{ url: string; titulo: string; descripcion: string; audio_url: string }>;
+        };
+      }>;
+    };
+
+    if (!Array.isArray(coleccion.features) || coleccion.features.length === 0) return;
+
+    const hitos: HitoExtendido[] = coleccion.features.map((feature) => ({
+      type: "Feature" as const,
+      geometry: { type: "Point" as const, coordinates: feature.geometry.coordinates },
+      properties: {
+        ...feature.properties,
+        sector: feature.properties.sector as HitoExtendido["properties"]["sector"],
+        categoria: feature.properties.categoria,
+        imagenes: feature.properties.imagenes || [],
+      },
+    }));
+
+    guardarHitos(hitos);
+  } catch {
+    // La API no está disponible: se mantiene lo que haya en localStorage.
+  }
+}
+
+/**
+ * Envía un hito creado o editado a la API (upsert en PostgreSQL tabla hito_angostura).
  * Se llama en segundo plano: si falla, el localStorage ya tiene los datos.
  */
 export async function sincronizarHitoConBD(hito: HitoExtendido): Promise<void> {
   try {
     const token = await obtenerTokenAdmin();
     if (!token) return;
-    const punto = hitoExtendidoAPunto(hito);
-    await fetch("/api/hitos", {
+    const p = hito.properties;
+    const [longitud, latitud] = hito.geometry.coordinates;
+
+    await fetch("/api/angostura/hitos", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(punto),
+      body: JSON.stringify({
+        id_hito: p.id_hito,
+        titulo: p.titulo,
+        sector: p.sector,
+        categoria: p.categoria,
+        color_hex: p.color_hex,
+        icono: p.icono,
+        descripcion_corta: p.descripcion_corta,
+        contenido_didactico: p.contenido_didactico,
+        horario_acceso: p.horario_acceso,
+        estado_ruta: p.estado_ruta,
+        longitud,
+        latitud,
+        modelo_3d: p.modelo_3d || null,
+        audio_url: p.audio_url || null,
+        audio_titulo: p.audio_titulo || null,
+        imagenes: p.imagenes || [],
+      }),
     });
   } catch {
     // Fallo silencioso: el dato ya está en localStorage.
@@ -360,14 +432,14 @@ export async function sincronizarHitoConBD(hito: HitoExtendido): Promise<void> {
 }
 
 /**
- * Marca el hito como no visible en la BD (soft-delete).
+ * Marca el hito como no visible en la BD (soft-delete en hito_angostura).
  * Se llama en segundo plano: si falla, el localStorage ya lo eliminó.
  */
 export async function eliminarHitoDeBD(id: string): Promise<void> {
   try {
     const token = await obtenerTokenAdmin();
     if (!token) return;
-    await fetch(`/api/hitos/${id}`, {
+    await fetch(`/api/angostura/hitos/${id}`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${token}` },
     });
