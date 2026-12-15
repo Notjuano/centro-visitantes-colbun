@@ -41,6 +41,8 @@ import {
   procesarAudioArchivo,
   procesarImagenArchivo,
   restaurarTodoOriginal,
+  sincronizarHitoConBD,
+  eliminarHitoDeBD,
   type CategoriaItem,
   type ConfigMapa,
   type HitoExtendido,
@@ -515,6 +517,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
+    sincronizarHitoConBD(nuevoFeature);
     setModalAbierto(false);
 
     mostrarNotificacion(
@@ -536,6 +539,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
         setHitos(listaActualizada);
         guardarHitos(listaActualizada);
+        eliminarHitoDeBD(id);
         setConfirmacion(null);
         mostrarNotificacion(
           "Hito Eliminado",
