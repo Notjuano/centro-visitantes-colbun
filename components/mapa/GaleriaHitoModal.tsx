@@ -15,7 +15,6 @@ interface GaleriaHitoModalProps {
   onActividad: () => void;
 }
 
-// Degradados lineales oficiales en 45° según Manual de Marca Colbún (sección 1.10)
 const GRADIENTES_COLBUN = [
   "linear-gradient(45deg, #3662B2 0%, #00B2E6 100%)",
   "linear-gradient(45deg, #00B2E6 0%, #8ABB2F 100%)",
@@ -33,11 +32,14 @@ export default function GaleriaHitoModal({
   onActividad,
 }: GaleriaHitoModalProps) {
   const textoScrollRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [imgError, setImgError] = useState(false);
+  const [reproduciendo, setReproduciendo] = useState(false);
 
   const actual = destacados[indiceDestacado];
   const imagenUrl =
     actual?.imageUrl || (hito as { imagen_url?: string }).imagen_url;
+  const audioUrl = actual?.audioUrl || "";
   const mostrarFotoReal = Boolean(imagenUrl) && !imgError;
 
   const fondoLamina =
@@ -51,14 +53,78 @@ export default function GaleriaHitoModal({
     setImgError(false);
   }, [indiceDestacado, hito.id_hito]);
 
+  // Reproduce automáticamente el audio de la lámina al abrirla o cambiar de imagen
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) {
+      setReproduciendo(false);
+      return;
+    }
+
+    audio.pause();
+    audio.currentTime = 0;
+
+    if (!audioUrl) {
+      setReproduciendo(false);
+      return;
+    }
+
+    audio.load();
+    audio
+      .play()
+      .then(() => setReproduciendo(true))
+      .catch(() => {
+        // Si el navegador bloquea autoplay, queda listo para reproducir con el botón
+        setReproduciendo(false);
+      });
+
+    return () => {
+      audio.pause();
+    };
+  }, [audioUrl, indiceDestacado, hito.id_hito]);
+
+  const toggleAudioLamina = () => {
+    onActividad();
+    const audio = audioRef.current;
+    if (!audio || !audioUrl) return;
+
+    if (reproduciendo) {
+      audio.pause();
+      setReproduciendo(false);
+    } else {
+      audio.currentTime = 0;
+      audio
+        .play()
+        .then(() => setReproduciendo(true))
+        .catch(() => setReproduciendo(false));
+    }
+  };
+
+  const gridColsClass =
+    destacados.length === 1
+      ? "grid-cols-1"
+      : destacados.length === 2
+      ? "grid-cols-2"
+      : "grid-cols-3";
+
   return (
     <div
       onClick={onCerrar}
       className="fixed inset-0 z-40 bg-[#3662B2]/25 backdrop-blur-md flex flex-col px-4 sm:px-6 md:px-8 pt-4 sm:pt-6 pb-40 md:pb-44 overflow-y-auto animate-in fade-in duration-300"
     >
-      {/* Contenido principal centrado en la zona superior/media, despejado del dock inferior */}
+      {/* Elemento de audio real para la lámina actual */}
+      <audio
+        ref={audioRef}
+        src={audioUrl || undefined}
+        preload="auto"
+        onEnded={() => setReproduciendo(false)}
+        onPause={() => setReproduciendo(false)}
+        onPlay={() => setReproduciendo(true)}
+      />
+
+      {/* Contenido principal */}
       <div className="w-full max-w-[1380px] mx-auto my-auto flex flex-col gap-3.5 md:gap-4 pointer-events-none">
-        {/* Barra superior puramente informativa (sin botones arriba para no exigir estirarse) */}
+        {/* Barra superior informativa */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="pointer-events-auto relative overflow-hidden flex items-center justify-between gap-4 bg-white/95 backdrop-blur-xl border border-white/90 rounded-2xl pl-6 pr-5 py-3.5 shadow-[0_14px_34px_rgba(16,38,84,0.2)]"
@@ -101,12 +167,12 @@ export default function GaleriaHitoModal({
           </div>
         </div>
 
-        {/* TARJETA VITRINA UNIFICADA (100% contenido: fotografía limpia + lectura completa) */}
+        {/* TARJETA VITRINA UNIFICADA */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="pointer-events-auto grid grid-cols-1 lg:grid-cols-12 w-full bg-white border border-white/90 rounded-2xl shadow-[0_24px_60px_rgba(16,38,84,0.26)] overflow-hidden lg:h-[60vh] xl:h-[64vh] lg:min-h-[420px] lg:max-h-[680px] transition-all duration-300"
         >
-          {/* Columna Izquierda: Lienzo de Fotografía despejado */}
+          {/* Columna Izquierda: Fotografía */}
           <div
             className={`${
               imagenExpandida ? "lg:col-span-12" : "lg:col-span-7 xl:col-span-8"
@@ -117,9 +183,9 @@ export default function GaleriaHitoModal({
               backgroundImage: fondoLamina,
             }}
           >
-            {/* Fotografía HD real cuando exista una ruta válida configurada en el backoffice */}
             {mostrarFotoReal && (
               <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={imagenUrl}
                   alt={actual?.titulo || hito.titulo}
@@ -130,7 +196,6 @@ export default function GaleriaHitoModal({
               </>
             )}
 
-            {/* Etiquetas informativas discretas arriba */}
             <div className="relative z-10 flex items-center justify-between gap-2">
               <span className="px-3.5 py-1.5 rounded-lg bg-white/95 border border-white text-[11px] uppercase tracking-[0.2em] text-[#3662B2] font-extrabold shadow-sm">
                 LÁMINA {actual?.numero}
@@ -140,7 +205,6 @@ export default function GaleriaHitoModal({
               </span>
             </div>
 
-            {/* Tarjeta de respaldo blanca nítida cuando todavía no hay foto cargada */}
             {!mostrarFotoReal && (
               <div className="relative z-10 my-auto flex flex-col items-center justify-center text-center py-4 px-4">
                 <div className="bg-white/95 backdrop-blur-md border border-white rounded-3xl px-8 py-7 shadow-[0_20px_45px_rgba(16,38,84,0.24)] flex flex-col items-center max-w-md w-full">
@@ -168,11 +232,10 @@ export default function GaleriaHitoModal({
               </div>
             )}
 
-            {/* Espacio inferior limpio para equilibrar el encuadre */}
             <div className="h-2" />
           </div>
 
-          {/* Columna Derecha: Lectura completa y descansada */}
+          {/* Columna Derecha: Lectura y estado de audio */}
           {!imagenExpandida && (
             <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-[300px] lg:h-full min-h-0 p-6 md:p-8 bg-white">
               <div className="shrink-0">
@@ -187,6 +250,23 @@ export default function GaleriaHitoModal({
                 <p className="text-xs uppercase tracking-[0.16em] text-[#8ABB2F] font-bold mt-1.5">
                   {actual?.subtitulo}
                 </p>
+
+                {audioUrl && (
+                  <button
+                    type="button"
+                    onClick={toggleAudioLamina}
+                    className={`mt-4 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-extrabold uppercase tracking-wider cursor-pointer active:scale-95 transition ${
+                      reproduciendo
+                        ? "bg-[#FF8031]/12 border-[#FF8031] text-[#FF8031]"
+                        : "bg-[#00B2E6]/10 border-[#00B2E6]/50 text-[#3662B2] hover:bg-[#00B2E6] hover:text-white"
+                    }`}
+                  >
+                    <span>{reproduciendo ? "⏸" : "🔊"}</span>
+                    <span>
+                      {reproduciendo ? "Pausar relato" : "Reproducir relato"}
+                    </span>
+                  </button>
+                )}
 
                 <div
                   className="h-1 w-16 mt-4 mb-5 rounded-full"
@@ -211,9 +291,9 @@ export default function GaleriaHitoModal({
         </div>
       </div>
 
-      {/* DOCK FIJO ABAJO AL CENTRO (misma altura exacta que el dock del mapa) */}
+      {/* DOCK FIJO ABAJO AL CENTRO */}
       <div className="fixed bottom-4 md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 w-full max-w-[96vw] pointer-events-none">
-        {/* Fila 1: Navegación, zoom de fotografía y cierre */}
+        {/* Fila 1: Navegación, Audio, Zoom y Cierre */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-xl border border-white/90 px-2.5 py-2 rounded-full shadow-[0_14px_34px_rgba(16,38,84,0.22),0_0_0_1px_rgba(0,178,230,0.22)]"
@@ -230,6 +310,22 @@ export default function GaleriaHitoModal({
           >
             ← Anterior
           </button>
+
+          {audioUrl && (
+            <button
+              type="button"
+              onClick={toggleAudioLamina}
+              style={{
+                backgroundImage: reproduciendo
+                  ? "linear-gradient(45deg, #FF8031 0%, #FFCD00 100%)"
+                  : "linear-gradient(45deg, #00B2E6 0%, #8ABB2F 100%)",
+              }}
+              className="px-4 sm:px-5 py-2.5 rounded-full text-white text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-[0_6px_16px_rgba(0,178,230,0.3)] hover:brightness-110 cursor-pointer active:scale-95 transition flex items-center gap-1.5"
+            >
+              <span>{reproduciendo ? "⏸" : "▶"}</span>
+              <span>{reproduciendo ? "Pausar audio" : "Reproducir audio"}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -271,12 +367,12 @@ export default function GaleriaHitoModal({
           </button>
         </div>
 
-        {/* Fila 2: Selector directo de láminas centrado debajo */}
+        {/* Fila 2: Selector directo de láminas */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="pointer-events-auto w-full max-w-3xl bg-white/95 backdrop-blur-xl border border-white/90 rounded-2xl p-1.5 shadow-[0_16px_38px_rgba(16,38,84,0.26),0_0_0_1px_rgba(0,178,230,0.22)]"
         >
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+          <div className={`grid ${gridColsClass} gap-1.5 sm:gap-2`}>
             {destacados.map((item, idx) => {
               const activo = indiceDestacado === idx;
               return (

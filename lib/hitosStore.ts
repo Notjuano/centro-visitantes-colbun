@@ -464,3 +464,79 @@ export function procesarAudioArchivo(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+// --- CATEGORÍAS EN BASE DE DATOS (tabla capa_tematica) ---
+export async function cargarCategoriasDesdeAPI(): Promise<CategoriaItem[]> {
+  try {
+    const respuesta = await fetch("/api/angostura/categorias", { cache: "no-store" });
+    if (!respuesta.ok) return obtenerCategorias();
+    const datos = (await respuesta.json()) as CategoriaItem[];
+    if (Array.isArray(datos) && datos.length > 0) {
+      guardarCategorias(datos);
+      return datos;
+    }
+    return obtenerCategorias();
+  } catch {
+    return obtenerCategorias();
+  }
+}
+
+export async function sincronizarCategoriaConBD(categoria: CategoriaItem): Promise<void> {
+  try {
+    const token =
+      (typeof window !== "undefined" ? window.sessionStorage.getItem("angostura_jwt") : null) ||
+      (await obtenerTokenAdmin());
+    if (!token) return;
+
+    await fetch("/api/angostura/categorias", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(categoria),
+    });
+  } catch {
+    // Fallo silencioso: el dato ya está en localStorage.
+  }
+}
+
+export async function eliminarCategoriaDeBD(id: string): Promise<void> {
+  try {
+    const token =
+      (typeof window !== "undefined" ? window.sessionStorage.getItem("angostura_jwt") : null) ||
+      (await obtenerTokenAdmin());
+    if (!token) return;
+
+    await fetch(`/api/angostura/categorias?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Fallo silencioso.
+  }
+}
+
+export async function subirArchivoServidor(
+  file: File,
+  tipo: "imagen" | "audio"
+): Promise<string> {
+  const token = window.sessionStorage.getItem("angostura_jwt") || "";
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("tipo", tipo);
+
+  const res = await fetch("/api/angostura/upload", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || "Error al subir el archivo al servidor.");
+  }
+
+  const data = await res.json();
+  return data.url; // ej: "/uploads/audios/1734...-relato.mp3"
+}

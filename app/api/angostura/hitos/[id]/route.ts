@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { consultar } from "@/lib/conexion";
+import { enTransaccion } from "@/lib/conexion";
 import { leerBearer, verificarJwt } from "@/lib/auth";
+import { eliminarArchivoUpload } from "@/lib/archivosUpload";
 
 export const runtime = "nodejs";
 
@@ -19,12 +20,37 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    let urlsABorrar: Array<string | null | undefined> = [];
 
-    // Soft delete: marcar visible = FALSE
-    await consultar(
-      `UPDATE hito_angostura SET visible = FALSE, fecha_actualizacion = NOW() WHERE id_hito = $1`,
-      [id]
-    );
+    await enTransaccion(async (cliente) => {
+      // 1. Obtener rutas de archivos antes de borrar los registros
+      const hitoRes = await cliente.query(
+        "SELECT audio_url FROM hito_angostura WHERE id_hito = $1",
+        [id]
+      );
+      const imgsRes = await cliente.query(
+        "SELECT url, audio_url FROM hito_angostura_imagen WHERE id_hito = $1",
+        [id]
+      );
+
+      urlsABorrar = [
+        hitoRes.rows[0]?.audio_url,
+        ...imgsRes.rows.flatMap((row) => [row.url, row.audio_url]),
+      ];
+
+      // 2. Borrar registros en PostgreSQL
+      await cliente.query(
+        "DELETE FROM hito_angostura_imagen WHERE id_hito = $1",
+        [id]
+      );
+      await cliente.query(
+        "DELETE FROM hito_angostura WHERE id_hito = $1",
+        [id]
+      );
+    });
+
+    // 3. Una vez confirmada la transacción, limpiar los archivos físicos en disco
+    await Promise.all(urlsABorrar.map((u) => eliminarArchivoUpload(u)));
 
     return NextResponse.json({ success: true });
   } catch (error) {

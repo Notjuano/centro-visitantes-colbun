@@ -22,10 +22,13 @@ type MapaTerritorialProps = {
   hitos?: HitoGeoJSON;
   /** Ruta opcional para compatibilidad con el contenedor de sala. */
   rutaQR?: string;
+  /** Oculta portada, controles y paneles cuando se usa como fondo del login. */
+  modoFondo?: boolean;
 };
 
 export default function MapaTerritorial({
   hitos = HITOS_ANGOSTURA_MOCK,
+  modoFondo = false,
 }: MapaTerritorialProps) {
   const lienzoRef = useRef<LienzoMapa3DHandle | null>(null);
   const lastInteractionRef = useRef<number>(0);
@@ -159,6 +162,7 @@ export default function MapaTerritorial({
   }, []);
 
   useEffect(() => {
+    if (modoFondo) return;
     const interval = setInterval(() => {
       if (
         !modoReposo &&
@@ -169,7 +173,16 @@ export default function MapaTerritorial({
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [modoReposo, activarModoReposo]);
+  }, [modoFondo, modoReposo, activarModoReposo]);
+
+  useEffect(() => {
+    if (modoFondo) return;
+    window.dispatchEvent(
+      new CustomEvent("angostura:panel-hito", {
+        detail: Boolean(hitoSeleccionado),
+      })
+    );
+  }, [hitoSeleccionado, modoFondo]);
 
   const destacadosActuales = hitoSeleccionado
     ? obtenerDestacadosPorHito(hitoSeleccionado)
@@ -193,9 +206,11 @@ export default function MapaTerritorial({
         onMoviendoMapa={setMoviendoMapa}
       />
 
-      {modoReposo && <PortadaAngostura onIniciar={iniciarExploracion} />}
+      {!modoFondo && modoReposo && (
+        <PortadaAngostura onIniciar={iniciarExploracion} />
+      )}
 
-      {!modoReposo && (
+      {!modoFondo && !modoReposo && (
         <>
           <ControlesMapa
             totalHitos={hitosNormalizados.length}

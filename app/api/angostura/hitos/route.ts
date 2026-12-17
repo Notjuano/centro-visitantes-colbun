@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { consultar, enTransaccion, filas } from "@/lib/conexion";
 import { leerBearer, verificarJwt } from "@/lib/auth";
+import { eliminarArchivoUpload } from "@/lib/archivosUpload";
 
 export const runtime = "nodejs";
 
@@ -39,8 +40,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Faltan campos obligatorios" }, { status: 400 });
     }
 
+    let urlsPrevias: string[] = [];
+
     await enTransaccion(async (cliente) => {
-      // Upsert en hito_angostura
+      // 1. Obtener rutas de archivos actuales antes de sobrescribir el hito
+      const hitoPrevioRes = await cliente.query(
+        "SELECT audio_url FROM hito_angostura WHERE id_hito = $1",
+        [id_hito]
+      );
+      const imgsPreviasRes = await cliente.query(
+        "SELECT url, audio_url FROM hito_angostura_imagen WHERE id_hito = $1",
+        [id_hito]
+      );
+
+      urlsPrevias = [
+        hitoPrevioRes.rows[0]?.audio_url,
+        ...imgsPreviasRes.rows.flatMap((row) => [row.url, row.audio_url]),
+      ].filter((u): u is string => Boolean(u && u.startsWith("/uploads/")));
+
+      // 2. Upsert en hito_angostura
       await cliente.query(
         `INSERT INTO hito_angostura (
            id_hito, titulo, sector, categoria, color_hex, icono,
@@ -63,6 +81,7 @@ export async function POST(request: Request) {
            modelo_3d = EXCLUDED.modelo_3d,
            audio_url = EXCLUDED.audio_url,
            audio_titulo = EXCLUDED.audio_titulo,
+           visible = TRUE,
            fecha_actualizacion = NOW()`,
         [
           id_hito,
@@ -83,7 +102,7 @@ export async function POST(request: Request) {
         ]
       );
 
-      // Eliminar imágenes anteriores y volver a insertar
+      // 3. Eliminar imágenes anteriores y volver a insertar
       await cliente.query("DELETE FROM hito_angostura_imagen WHERE id_hito = $1", [id_hito]);
 
       if (Array.isArray(imagenes) && imagenes.length > 0) {
@@ -104,6 +123,21 @@ export async function POST(request: Request) {
         }
       }
     });
+
+    // 4. Una vez confirmada la transacción, borrar solo los archivos que ya no se usan
+    const urlsNuevas = new Set<string>(
+      [
+        audio_url,
+        ...(Array.isArray(imagenes)
+          ? imagenes.flatMap((img) =>
+              typeof img === "string" ? [img] : [img?.url, img?.audio_url]
+            )
+          : []),
+      ].filter((u): u is string => Boolean(u && u.startsWith("/uploads/")))
+    );
+
+    const urlsHuerfanas = urlsPrevias.filter((u) => !urlsNuevas.has(u));
+    await Promise.all(urlsHuerfanas.map((u) => eliminarArchivoUpload(u)));
 
     return NextResponse.json({ success: true, id_hito }, { status: 201 });
   } catch (error) {

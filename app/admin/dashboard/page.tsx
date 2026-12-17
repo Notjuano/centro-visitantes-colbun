@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import MiniMapaSelector from "@/components/admin/MiniMapaSelector";
 import {
   AlertTriangle,
@@ -38,8 +39,7 @@ import {
   obtenerCategorias,
   obtenerConfigMapa,
   obtenerHitos,
-  procesarAudioArchivo,
-  procesarImagenArchivo,
+  subirArchivoServidor,
   restaurarTodoOriginal,
   sincronizarHitoConBD,
   eliminarHitoDeBD,
@@ -48,7 +48,35 @@ import {
   type ConfigMapa,
   type HitoExtendido,
   type ImagenGaleria,
+  cargarCategoriasDesdeAPI,
+  sincronizarCategoriaConBD,
+  eliminarCategoriaDeBD,
 } from "@/lib/hitosStore";
+
+// Si tu portada usa MapaTerritorial3D, cambia solo este import.
+const MapaTerritorialFondo = dynamic(
+  () => import("@/components/mapa/MapaTerritorial"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-full w-full bg-gradient-to-br from-[#dcebf7] via-[#eaf3fb] to-[#cfe5f5]" />
+    ),
+  }
+);
+
+const MapaFondoLogin = React.memo(function MapaFondoLogin() {
+  return (
+    <div
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+      aria-hidden="true"
+    >
+      <div className="h-full w-full scale-[1.04] saturate-[1.08]">
+        <MapaTerritorialFondo modoFondo />
+      </div>
+      <div className="absolute inset-0 bg-gradient-to-br from-[#0f2238]/30 via-[#1e3a5f]/15 to-[#0f2238]/35" />
+    </div>
+  );
+});
 
 type SectorHito = "Santa Bárbara" | "Quilaco" | "Confluencia Biobío";
 type TabAdmin = "hitos" | "categorias" | "ajustes";
@@ -82,7 +110,7 @@ export default function AdminDashboardPage() {
     tituloPrincipal: "Parque Angostura",
   });
 
-const [autorizado, setAutorizado] = useState(false);
+  const [autorizado, setAutorizado] = useState(false);
   const [verificandoSesion, setVerificandoSesion] = useState(true);
   const [usuarioActivo, setUsuarioActivo] = useState<{
     nombre: string;
@@ -183,19 +211,19 @@ const [autorizado, setAutorizado] = useState(false);
   const [urlImagenInput, setUrlImagenInput] = useState("");
   const [errorForm, setErrorForm] = useState<string | null>(null);
 
-  // Formulario Nueva Categoría
+// Formulario Nueva / Editar Categoría
   const [nuevaCatNombre, setNuevaCatNombre] = useState("");
   const [nuevaCatColor, setNuevaCatColor] = useState("#FF8031");
   const [nuevaCatIcono, setNuevaCatIcono] = useState("✨");
-
+  const [editandoCatId, setEditandoCatId] = useState<string | null>(null);
 
   useEffect(() => {
-    // Cargar hitos desde la BD (tabla hito_angostura) y sincronizar localStorage
     cargarHitosAngosturaDesdeAPI().then(() => {
       setHitos(obtenerHitos());
     });
-    setCategorias(obtenerCategorias());
-    setConfigMapa(obtenerConfigMapa());
+    cargarCategoriasDesdeAPI().then((cats) => {
+      setCategorias(cats);
+    });
   }, []);
 
   const [alerta, setAlerta] = useState<{
@@ -219,7 +247,7 @@ const [autorizado, setAutorizado] = useState(false);
   ) => {
     setAlerta({ titulo, tipo, detalle });
   };
-  
+
   const metricas = useMemo(() => {
     const total = hitos.length;
     const conModelo3D = hitos.filter((h) => Boolean(h.properties.modelo_3d)).length;
@@ -307,7 +335,7 @@ const [autorizado, setAutorizado] = useState(false);
     });
   };
 
-const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!form || !e.target.files) return;
     const archivos = Array.from(e.target.files);
     if (form.imagenes.length + archivos.length > 15) {
@@ -318,7 +346,9 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setSubiendoImagen(true);
     setErrorForm(null);
     try {
-      const procesadas = await Promise.all(archivos.map((file) => procesarImagenArchivo(file)));
+      const procesadas = await Promise.all(
+        archivos.map((file) => subirArchivoServidor(file, "imagen"))
+      );
       const nuevas: ImagenGaleria[] = procesadas.map((url, idx) => ({
         url,
         titulo: `Fotografía ${String(form.imagenes.length + idx + 1).padStart(2, "0")}`,
@@ -333,8 +363,12 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
         "exito",
         `Se cargaron ${archivos.length} imagen(es) en la galería de este hito.`
       );
-    } catch {
-      setErrorForm("No se pudo procesar una de las imágenes. Intenta con JPG o PNG.");
+    } catch (err) {
+      setErrorForm(
+        err instanceof Error
+          ? err.message
+          : "No se pudo subir una de las imágenes. Intenta con JPG o PNG."
+      );
     } finally {
       setSubiendoImagen(false);
       e.target.value = "";
@@ -399,8 +433,8 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await procesarAudioArchivo(file);
-      actualizarMetaImagen(index, "audio_url", dataUrl);
+      const urlAudio = await subirArchivoServidor(file, "audio");
+      actualizarMetaImagen(index, "audio_url", urlAudio);
       mostrarNotificacion(
         "Audio de Lámina Cargado",
         "exito",
@@ -408,7 +442,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
       );
     } catch (err) {
       setErrorForm(
-        err instanceof Error ? err.message : "No se pudo cargar el audio de la imagen."
+        err instanceof Error ? err.message : "No se pudo subir el audio de la imagen."
       );
     } finally {
       e.target.value = "";
@@ -436,10 +470,10 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setSubiendoAudio(true);
     setErrorForm(null);
     try {
-      const dataUrl = await procesarAudioArchivo(archivo);
+      const urlAudio = await subirArchivoServidor(archivo, "audio");
       setForm({
         ...form,
-        audio_url: dataUrl,
+        audio_url: urlAudio,
         audio_titulo: form.audio_titulo || archivo.name.replace(/\.[^/.]+$/, ""),
       });
       mostrarNotificacion(
@@ -449,7 +483,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
       );
     } catch (err) {
       setErrorForm(
-        err instanceof Error ? err.message : "No se pudo procesar el archivo de audio."
+        err instanceof Error ? err.message : "No se pudo subir el archivo de audio."
       );
     } finally {
       setSubiendoAudio(false);
@@ -554,17 +588,80 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     });
   };
 
-  // --- ACCIONES CATEGORÍAS ---
-  const handleCrearCategoria = (e: React.FormEvent) => {
+ // --- ACCIONES CATEGORÍAS ---
+  const iniciarEdicionCategoria = (cat: CategoriaItem) => {
+    setEditandoCatId(cat.id);
+    setNuevaCatNombre(cat.nombre);
+    setNuevaCatColor(cat.color_hex);
+    setNuevaCatIcono(cat.icono);
+  };
+
+  const cancelarEdicionCategoria = () => {
+    setEditandoCatId(null);
+    setNuevaCatNombre("");
+    setNuevaCatColor("#FF8031");
+    setNuevaCatIcono("✨");
+  };
+
+const handleGuardarCategoria = (e: React.FormEvent) => {
     e.preventDefault();
     const nombreLimpio = nuevaCatNombre.trim();
     if (!nombreLimpio) return;
 
-    if (categorias.some((c) => c.nombre.toLowerCase() === nombreLimpio.toLowerCase())) {
+    const duplicada = categorias.some(
+      (c) =>
+        c.id !== editandoCatId &&
+        c.nombre.toLowerCase() === nombreLimpio.toLowerCase()
+    );
+    if (duplicada) {
       mostrarNotificacion(
         "Categoría Duplicada",
         "error",
         `Ya existe una categoría llamada "${nombreLimpio}" en el sistema.`
+      );
+      return;
+    }
+
+    if (editandoCatId) {
+      const catAnterior = categorias.find((c) => c.id === editandoCatId);
+      const editada: CategoriaItem = {
+        id: editandoCatId,
+        nombre: nombreLimpio,
+        color_hex: nuevaCatColor,
+        icono: nuevaCatIcono.trim() || "📍",
+      };
+
+      const actualizadas = categorias.map((c) =>
+        c.id === editandoCatId ? editada : c
+      );
+      setCategorias(actualizadas);
+      guardarCategorias(actualizadas);
+      sincronizarCategoriaConBD(editada);
+
+      // Actualiza también los hitos que usaban la categoría anterior
+      if (catAnterior) {
+        const hitosActualizados = hitos.map((h) =>
+          h.properties.categoria === catAnterior.nombre
+            ? {
+                ...h,
+                properties: {
+                  ...h.properties,
+                  categoria: editada.nombre,
+                  color_hex: editada.color_hex,
+                  icono: editada.icono,
+                },
+              }
+            : h
+        );
+        setHitos(hitosActualizados);
+        guardarHitos(hitosActualizados);
+      }
+
+      cancelarEdicionCategoria();
+      mostrarNotificacion(
+        "Categoría Actualizada",
+        "exito",
+        `Se guardaron los cambios de "${nombreLimpio}".`
       );
       return;
     }
@@ -579,14 +676,15 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const actualizadas = [...categorias, nueva];
     setCategorias(actualizadas);
     guardarCategorias(actualizadas);
-    setNuevaCatNombre("");
+    sincronizarCategoriaConBD(nueva);
+    cancelarEdicionCategoria();
     mostrarNotificacion(
       "Categoría Creada",
       "exito",
       `La categoría "${nombreLimpio}" ya está disponible para clasificar hitos.`
     );
   };
-
+  
   const handleEliminarCategoria = (cat: CategoriaItem) => {
     if (categorias.length <= 1) {
       mostrarNotificacion(
@@ -615,6 +713,10 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const actualizadas = categorias.filter((c) => c.id !== cat.id);
         setCategorias(actualizadas);
         guardarCategorias(actualizadas);
+        eliminarCategoriaDeBD(cat.id);
+        if (editandoCatId === cat.id) {
+          cancelarEdicionCategoria();
+        }
         setConfirmacion(null);
         mostrarNotificacion(
           "Categoría Eliminada",
@@ -660,7 +762,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
   if (verificandoSesion) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a111a] text-xs uppercase tracking-[0.25em] text-[#00B2E6]">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#CFDCE8] via-[#DCE5EE] to-[#C8D6E4] text-xs font-bold uppercase tracking-[0.25em] text-[#3662B2]">
         Verificando sesión...
       </div>
     );
@@ -668,38 +770,40 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
   if (!autorizado) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a111a] px-4 text-slate-100">
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 text-[#1e3a5f]">
+        <MapaFondoLogin />
+
         <form
           onSubmit={handleLoginAdmin}
-          className="w-full max-w-md rounded-2xl border border-[#00B2E6]/40 bg-[#0b111c] p-8 shadow-2xl space-y-5"
+          className="relative z-10 w-full max-w-md rounded-3xl border border-[#3662B2]/20 bg-white/95 p-8 shadow-[0_20px_60px_rgba(30,58,95,0.18)] backdrop-blur-md space-y-5"
         >
           <div className="flex flex-col items-center text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#00B2E6] bg-[#00B2E6]/15 text-[#00B2E6] mb-3">
+            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full border border-[#00B2E6]/30 bg-[#00B2E6]/10 text-[#00B2E6]">
               <Lock className="h-6 w-6" />
             </div>
             <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#00B2E6]">
               Colbún S.A. • Acceso Restringido
             </p>
-            <h1 className="mt-1 font-serif text-2xl font-bold text-white">
+            <h1 className="mt-1 font-serif text-2xl font-bold text-[#1e3a5f]">
               Backoffice Territorial
             </h1>
-            <p className="mt-1 text-xs text-[#706F6F]">
+            <p className="mt-1 text-xs text-slate-500">
               Inicia sesión con tu cuenta autorizada para gestionar hitos y contenidos.
             </p>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#706F6F] mb-1.5">
+            <label className="mb-1.5 block text-xs font-semibold text-[#1e3a5f]">
               Correo Electrónico
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#706F6F]" />
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="email"
                 value={correoInput}
                 onChange={(e) => setCorreoInput(e.target.value)}
                 placeholder="admin@angostura.local"
-                className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] py-2.5 pl-10 pr-4 text-sm text-white placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
+                className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] py-2.5 pl-10 pr-4 text-sm text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B2E6]/20"
                 required
                 autoFocus
               />
@@ -707,7 +811,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#706F6F] mb-1.5">
+            <label className="mb-1.5 block text-xs font-semibold text-[#1e3a5f]">
               Contraseña
             </label>
             <div className="relative">
@@ -716,13 +820,13 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] py-2.5 pl-4 pr-10 text-sm text-white placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
+                className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] py-2.5 pl-4 pr-10 text-sm text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B2E6]/20"
                 required
               />
               <button
                 type="button"
                 onClick={() => setMostrarPassword((prev) => !prev)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#706F6F] hover:text-[#00B2E6] cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-[#00B2E6]"
                 tabIndex={-1}
               >
                 {mostrarPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -731,7 +835,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
           </div>
 
           {errorLogin && (
-            <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-3.5 py-2 text-xs text-red-300">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-600">
               {errorLogin}
             </div>
           )}
@@ -739,13 +843,16 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
           <button
             type="submit"
             disabled={iniciandoSesion}
-            className="w-full rounded-lg bg-[#00B2E6] py-2.5 text-sm font-bold uppercase tracking-wider text-[#0a111a] hover:bg-[#3662B2] disabled:opacity-60 transition cursor-pointer"
+            className="w-full cursor-pointer rounded-xl bg-[#00B2E6] py-2.5 text-sm font-bold uppercase tracking-wider text-white shadow-md transition hover:bg-[#009BC9] disabled:opacity-60"
           >
             {iniciandoSesion ? "Verificando..." : "Ingresar al Panel"}
           </button>
 
-          <div className="pt-2 text-center border-t border-[#3662B2]">
-            <Link href="/" className="text-xs text-[#706F6F] hover:text-[#00B2E6] transition">
+          <div className="border-t border-[#3662B2]/25 pt-3 text-center">
+            <Link
+              href="/"
+              className="text-xs font-medium text-slate-500 transition hover:text-[#00B2E6]"
+            >
               ← Volver al Mapa Público (Vista Visitante)
             </Link>
           </div>
@@ -755,15 +862,15 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a111a] text-white font-sans">
+    <div className="min-h-screen bg-gradient-to-br from-[#CFDCE8] via-[#DCE5EE] to-[#C8D6E4] font-sans text-[#1e3a5f]">
       {/* Header */}
-      <header className="border-b border-[#3662B2]/50 bg-[#0b111c]/95 sticky top-0 z-20 backdrop-blur-md">
+      <header className="sticky top-0 z-20 border-b border-[#3662B2]/25 bg-[#E8EFF6]/95 shadow-sm backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-[#00B2E6]">
+            <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[#00B2E6]">
               Colbún S.A. • Panel de Administración Territorial
             </p>
-            <h1 className="font-serif text-xl md:text-2xl font-bold text-white">
+            <h1 className="font-serif text-xl font-bold text-[#1e3a5f] md:text-2xl">
               Backoffice — {configMapa.tituloPrincipal}
             </h1>
           </div>
@@ -772,26 +879,26 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
             <button
               type="button"
               onClick={handleRestaurarTodo}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#3662B2] bg-[#0a111a] px-3.5 py-2 text-xs font-semibold text-[#706F6F] hover:border-[#00B2E6] hover:text-white transition cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#3662B2]/25 bg-white px-3.5 py-2 text-xs font-semibold text-[#1e3a5f] transition hover:border-[#00B2E6] hover:bg-[#DFE8F1]"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5 text-[#3662B2]" />
               Restaurar Base
             </button>
 
             {usuarioActivo?.correo && (
-              <div className="hidden sm:flex items-center gap-2 rounded-lg border border-[#00B2E6]/30 bg-[#0a111a] px-3 py-1.5 text-xs">
+              <div className="hidden items-center gap-2 rounded-lg border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-1.5 text-xs sm:flex">
                 <span className="h-2 w-2 rounded-full bg-[#8ABB2F]" />
-                <span className="text-[#706F6F] font-medium">{usuarioActivo.correo}</span>
-                <span className="rounded bg-[#00B2E6]/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#00B2E6]">
+                <span className="font-medium text-slate-600">{usuarioActivo.correo}</span>
+                <span className="rounded bg-[#00B2E6]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#009BC9]">
                   {usuarioActivo.rol}
                 </span>
               </div>
             )}
-            
+
             <button
               type="button"
               onClick={handleCerrarSesion}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-900/40 transition cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-100"
             >
               <LogOut className="h-3.5 w-3.5" />
               Salir
@@ -799,7 +906,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
             <Link
               href="/"
-              className="inline-flex items-center gap-2 rounded-lg bg-[#00B2E6] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#0a111a] hover:bg-[#3662B2] transition shadow-lg"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#00B2E6] px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-md transition hover:bg-[#009BC9]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               Abrir Mapa 3D
@@ -808,14 +915,14 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
         </div>
 
         {/* Navegación por Pestañas */}
-        <div className="mx-auto flex max-w-7xl gap-2 px-6 pb-3 overflow-x-auto">
+        <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-6 pb-3">
           <button
             type="button"
             onClick={() => setTabActiva("hitos")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-bold uppercase tracking-wider transition ${
               tabActiva === "hitos"
-                ? "bg-[#00B2E6]/20 text-white border border-[#00B2E6]"
-                : "text-[#706F6F] hover:text-white hover:bg-[#3662B2]/20"
+                ? "bg-[#00B2E6] text-white shadow-sm"
+                : "text-slate-600 hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
             }`}
           >
             <MapPin className="h-4 w-4" />
@@ -825,10 +932,10 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
           <button
             type="button"
             onClick={() => setTabActiva("categorias")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-bold uppercase tracking-wider transition ${
               tabActiva === "categorias"
-                ? "bg-[#00B2E6]/20 text-white border border-[#00B2E6]"
-                : "text-[#706F6F] hover:text-white hover:bg-[#3662B2]/20"
+                ? "bg-[#00B2E6] text-white shadow-sm"
+                : "text-slate-600 hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
             }`}
           >
             <Tag className="h-4 w-4" />
@@ -838,10 +945,10 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
           <button
             type="button"
             onClick={() => setTabActiva("ajustes")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-bold uppercase tracking-wider transition ${
               tabActiva === "ajustes"
-                ? "bg-[#00B2E6]/20 text-white border border-[#00B2E6]"
-                : "text-[#706F6F] hover:text-white hover:bg-[#3662B2]/20"
+                ? "bg-[#00B2E6] text-white shadow-sm"
+                : "text-slate-600 hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
             }`}
           >
             <Settings className="h-4 w-4" />
@@ -850,41 +957,39 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
         </div>
       </header>
 
-{/* Alerta Central Institucional (Estilo SweetAlert) */}
+      {/* Alerta Central Institucional */}
       {alerta && (
         <div
           onClick={() => setAlerta(null)}
-          className="animate-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+          className="animate-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`animate-modal-pop relative w-full max-w-md overflow-hidden rounded-3xl border bg-gradient-to-b from-[#0b111c] via-[#0a111a] to-[#0a111a] p-7 text-center shadow-[0_25px_70px_rgba(0,0,0,0.9)] ${
+            className={`animate-modal-pop relative w-full max-w-md overflow-hidden rounded-3xl border bg-white p-7 text-center shadow-2xl ${
               alerta.tipo === "error"
-                ? "border-red-500/60"
+                ? "border-rose-200"
                 : alerta.tipo === "advertencia"
-                ? "border-[#FFCD00]/60"
-                : "border-[#00B2E6]/70"
+                ? "border-amber-200"
+                : "border-[#00B2E6]/30"
             }`}
           >
-            {/* Franja superior luminosa */}
             <div
               className={`absolute inset-x-0 top-0 h-1.5 ${
                 alerta.tipo === "error"
-                  ? "bg-gradient-to-r from-red-600 via-rose-400 to-red-600"
+                  ? "bg-gradient-to-r from-rose-500 via-red-400 to-rose-500"
                   : alerta.tipo === "advertencia"
-                  ? "bg-gradient-to-r from-[#FFCD00] via-[#FF8031] to-[#FFCD00]"
+                  ? "bg-gradient-to-r from-amber-400 via-[#FF8031] to-amber-400"
                   : "bg-gradient-to-r from-[#3662B2] via-[#00B2E6] to-[#8ABB2F]"
               }`}
             />
 
-            {/* Ícono central grande con halo */}
             <div
-              className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border-2 shadow-lg ${
+              className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border-2 ${
                 alerta.tipo === "error"
-                  ? "border-red-500/50 bg-red-500/15 text-red-400 shadow-red-500/20"
+                  ? "border-rose-200 bg-rose-50 text-rose-500"
                   : alerta.tipo === "advertencia"
-                  ? "border-[#FFCD00]/50 bg-[#FFCD00]/15 text-[#FFCD00] shadow-[#FFCD00]/25"
-                  : "border-[#00B2E6]/60 bg-[#00B2E6]/15 text-[#00B2E6] shadow-[#00B2E6]/25"
+                  ? "border-amber-200 bg-amber-50 text-amber-500"
+                  : "border-[#00B2E6]/30 bg-[#00B2E6]/10 text-[#00B2E6]"
               }`}
             >
               {alerta.tipo === "error" ? (
@@ -896,14 +1001,13 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
               )}
             </div>
 
-            {/* Etiqueta de estado */}
             <span
               className={`inline-block rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest ${
                 alerta.tipo === "error"
-                  ? "bg-red-500/20 text-red-300"
+                  ? "bg-rose-50 text-rose-600"
                   : alerta.tipo === "advertencia"
-                  ? "bg-[#FFCD00]/20 text-[#FFCD00]"
-                  : "bg-[#00B2E6]/20 text-[#00B2E6]"
+                  ? "bg-amber-50 text-amber-600"
+                  : "bg-[#00B2E6]/10 text-[#009BC9]"
               }`}
             >
               {alerta.tipo === "error"
@@ -913,28 +1017,26 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                 : "Operación Completada"}
             </span>
 
-            {/* Título y descripción */}
-            <h3 className="mt-3 font-serif text-xl font-bold text-white">
+            <h3 className="mt-3 font-serif text-xl font-bold text-[#1e3a5f]">
               {alerta.titulo}
             </h3>
 
             {alerta.detalle && (
-              <p className="mt-2 text-sm leading-relaxed text-[#706F6F]">
+              <p className="mt-2 text-sm leading-relaxed text-slate-500">
                 {alerta.detalle}
               </p>
             )}
 
-            {/* Botón Continuar */}
             <div className="mt-6">
               <button
                 type="button"
                 onClick={() => setAlerta(null)}
-                className={`w-full rounded-xl py-2.5 text-sm font-bold tracking-wide transition cursor-pointer ${
+                className={`w-full cursor-pointer rounded-xl py-2.5 text-sm font-bold tracking-wide text-white transition ${
                   alerta.tipo === "error"
-                    ? "bg-red-600 text-white hover:bg-red-500"
+                    ? "bg-rose-600 hover:bg-rose-500"
                     : alerta.tipo === "advertencia"
-                    ? "bg-[#FFCD00] text-[#0a111a] hover:bg-[#FF8031]"
-                    : "bg-[#00B2E6] text-[#0a111a] hover:bg-[#3662B2]"
+                    ? "bg-amber-500 hover:bg-amber-600"
+                    : "bg-[#00B2E6] hover:bg-[#009BC9]"
                 }`}
               >
                 Continuar
@@ -948,31 +1050,31 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
       {confirmacion && (
         <div
           onClick={() => setConfirmacion(null)}
-          className="animate-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+          className="animate-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="animate-modal-pop relative w-full max-w-md overflow-hidden rounded-3xl border border-[#00B2E6]/50 bg-gradient-to-b from-[#0b111c] to-[#0a111a] p-7 text-center shadow-[0_25px_70px_rgba(0,0,0,0.9)]"
+            className="animate-modal-pop relative w-full max-w-md overflow-hidden rounded-3xl border border-[#3662B2]/20 bg-white p-7 text-center shadow-2xl"
           >
             <div
-              className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border-2 shadow-lg ${
+              className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border-2 ${
                 confirmacion.peligroso
-                  ? "border-red-500/50 bg-red-500/15 text-red-400 shadow-red-500/20"
-                  : "border-[#00B2E6]/50 bg-[#00B2E6]/15 text-[#00B2E6]"
+                  ? "border-rose-200 bg-rose-50 text-rose-500"
+                  : "border-[#00B2E6]/30 bg-[#00B2E6]/10 text-[#00B2E6]"
               }`}
             >
               <AlertTriangle className="h-9 w-9" />
             </div>
 
-            <span className="inline-block rounded-full bg-[#00B2E6]/20 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-[#00B2E6]">
+            <span className="inline-block rounded-full bg-[#00B2E6]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-[#009BC9]">
               Confirmar Acción
             </span>
 
-            <h3 className="mt-3 font-serif text-xl font-bold text-white">
+            <h3 className="mt-3 font-serif text-xl font-bold text-[#1e3a5f]">
               {confirmacion.titulo}
             </h3>
 
-            <p className="mt-2 text-sm leading-relaxed text-[#706F6F]">
+            <p className="mt-2 text-sm leading-relaxed text-slate-500">
               {confirmacion.mensaje}
             </p>
 
@@ -980,65 +1082,17 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
               <button
                 type="button"
                 onClick={() => setConfirmacion(null)}
-                className="flex-1 rounded-xl border border-[#3662B2] py-2.5 text-sm font-semibold text-[#706F6F] transition hover:bg-[#3662B2]/20 hover:text-white cursor-pointer"
+                className="flex-1 cursor-pointer rounded-xl border border-[#3662B2]/25 bg-white py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmacion.onConfirmar}
-                className={`flex-1 rounded-xl py-2.5 text-sm font-bold transition cursor-pointer ${
+                className={`flex-1 cursor-pointer rounded-xl py-2.5 text-sm font-bold text-white transition ${
                   confirmacion.peligroso
-                    ? "bg-red-600 text-white hover:bg-red-500"
-                    : "bg-[#00B2E6] text-[#0a111a] hover:bg-[#3662B2]"
-                }`}
-              >
-                {confirmacion.textoConfirmar}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal de Confirmación Estilizado */}
-      {confirmacion && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-[#00B2E6]/50 bg-[#0b111c] p-6 shadow-2xl space-y-4">
-            <div className="flex items-start gap-3">
-              <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
-                  confirmacion.peligroso
-                    ? "border-red-500/50 bg-red-500/15 text-red-400"
-                    : "border-[#00B2E6]/50 bg-[#00B2E6]/15 text-[#00B2E6]"
-                }`}
-              >
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="font-serif text-lg font-bold text-white">
-                  {confirmacion.titulo}
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-[#706F6F]">
-                  {confirmacion.mensaje}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 border-t border-[#3662B2] pt-4">
-              <button
-                type="button"
-                onClick={() => setConfirmacion(null)}
-                className="rounded-lg border border-[#3662B2] px-4 py-2 text-xs font-semibold text-[#706F6F] hover:text-white cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={confirmacion.onConfirmar}
-                className={`rounded-lg px-4 py-2 text-xs font-bold transition cursor-pointer ${
-                  confirmacion.peligroso
-                    ? "bg-red-600 text-white hover:bg-red-500"
-                    : "bg-[#00B2E6] text-[#0a111a] hover:bg-[#3662B2]"
+                    ? "bg-rose-600 hover:bg-rose-500"
+                    : "bg-[#00B2E6] hover:bg-[#009BC9]"
                 }`}
               >
                 {confirmacion.textoConfirmar}
@@ -1050,62 +1104,68 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
       <main className="mx-auto max-w-7xl px-6 py-8">
         {/* Tarjetas KPI */}
-        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 mb-8">
-          <div className="rounded-xl border border-[#00B2E6]/25 bg-[#0b111c] p-5">
+        <section className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-[#706F6F]">Hitos Activos</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#3662B2]">
+                Hitos Activos
+              </span>
               <MapPin className="h-5 w-5 text-[#00B2E6]" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.total}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.total}</p>
           </div>
 
-          <div className="rounded-xl border border-[#8ABB2F]/25 bg-[#0b111c] p-5">
+          <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-[#706F6F]">Con Fotos Propias</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#3662B2]">
+                Con Fotos Propias
+              </span>
               <ImagePlus className="h-5 w-5 text-[#8ABB2F]" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.conFotos}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.conFotos}</p>
           </div>
 
-          <div className="rounded-xl border border-[#3662B2]/25 bg-[#0b111c] p-5">
+          <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-[#706F6F]">Con Modelo 3D</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#3662B2]">
+                Con Modelo 3D
+              </span>
               <Box className="h-5 w-5 text-[#00B2E6]" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.conModelo3D}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.conModelo3D}</p>
           </div>
 
-          <div className="rounded-xl border border-[#FFCD00]/25 bg-[#0b111c] p-5">
+          <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-[#706F6F]">Categorías</span>
-              <Layers className="h-5 w-5 text-[#FFCD00]" />
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#3662B2]">
+                Categorías
+              </span>
+              <Layers className="h-5 w-5 text-amber-500" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-white">{metricas.totalCategorias}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.totalCategorias}</p>
           </div>
         </section>
 
-        {/* ========================================================= */}
-        {/* PESTAÑA 1: GESTIÓN DE HITOS E IMÁGENES                    */}
-        {/* ========================================================= */}
+        {/* PESTAÑA 1: GESTIÓN DE HITOS E IMÁGENES */}
         {tabActiva === "hitos" && (
           <>
-            <section className="flex flex-col gap-4 rounded-xl border border-[#3662B2] bg-[#0b111c] p-4 lg:flex-row lg:items-center lg:justify-between">
+            <section className="flex flex-col gap-4 rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
               <div className="flex flex-1 flex-wrap items-center gap-3">
-                <div className="relative flex-1 min-w-[220px]">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#706F6F]" />
+                <div className="relative min-w-[220px] flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={busqueda}
                     onChange={(e) => setBusqueda(e.target.value)}
                     placeholder="Buscar hito por nombre, ID o descripción..."
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] py-2 pl-9 pr-4 text-sm text-white placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] py-2 pl-9 pr-4 text-sm text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B2E6]/20"
                   />
                 </div>
 
                 <select
                   value={filtroCategoria}
                   onChange={(e) => setFiltroCategoria(e.target.value)}
-                  className="rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white focus:border-[#00B2E6] focus:outline-none"
+                  className="rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:outline-none"
                 >
                   <option value="Todas">Todas las categorías</option>
                   {categorias.map((c) => (
@@ -1118,7 +1178,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                 <select
                   value={filtroSector}
                   onChange={(e) => setFiltroSector(e.target.value)}
-                  className="rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white focus:border-[#00B2E6] focus:outline-none"
+                  className="rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:outline-none"
                 >
                   <option value="Todos">Todos los sectores</option>
                   <option value="Santa Bárbara">Santa Bárbara</option>
@@ -1130,17 +1190,17 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
               <button
                 type="button"
                 onClick={abrirModalCrear}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00B2E6] px-5 py-2.5 text-sm font-bold text-[#0a111a] hover:bg-[#3662B2] transition cursor-pointer shadow-lg"
+                className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#00B2E6] px-5 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-[#009BC9]"
               >
                 <Plus className="h-4 w-4" />
                 Nuevo Hito Territorial
               </button>
             </section>
 
-            <section className="mt-6 overflow-hidden rounded-xl border border-[#3662B2] bg-[#0b111c] shadow-xl">
+            <section className="mt-6 overflow-hidden rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] shadow-sm">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[880px] text-left text-sm">
-                  <thead className="border-b border-[#3662B2] bg-[#0a111a] text-xs uppercase tracking-wider text-[#00B2E6]">
+                  <thead className="border-b border-[#3662B2]/25 bg-[#DFE8F1] text-xs font-bold uppercase tracking-wider text-[#3662B2]">
                     <tr>
                       <th className="px-4 py-3.5">ID</th>
                       <th className="px-4 py-3.5">Hito</th>
@@ -1150,27 +1210,29 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                       <th className="px-4 py-3.5 text-right">Acciones</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#3662B2]/50">
+                  <tbody className="divide-y divide-[#3662B2]/10">
                     {hitosFiltrados.map((feature) => {
                       const p = feature.properties;
                       const cantFotos = p.imagenes?.length || 0;
                       return (
-                        <tr key={p.id_hito} className="hover:bg-[#3662B2]/10 transition">
-                          <td className="px-4 py-3.5 font-mono text-xs text-[#706F6F]">{p.id_hito}</td>
+                        <tr key={p.id_hito} className="transition hover:bg-[#DFE8F1]/70">
+                          <td className="px-4 py-3.5 font-mono text-xs text-slate-500">
+                            {p.id_hito}
+                          </td>
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-3">
                               <span
                                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-base"
                                 style={{
                                   borderColor: p.color_hex,
-                                  backgroundColor: `${p.color_hex}22`,
+                                  backgroundColor: `${p.color_hex}18`,
                                 }}
                               >
                                 {p.icono}
                               </span>
                               <div>
-                                <p className="font-semibold text-white">{p.titulo}</p>
-                                <p className="line-clamp-1 text-xs text-[#706F6F]">
+                                <p className="font-semibold text-[#1e3a5f]">{p.titulo}</p>
+                                <p className="line-clamp-1 text-xs text-slate-500">
                                   {p.descripcion_corta}
                                 </p>
                               </div>
@@ -1185,18 +1247,18 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                             </span>
                           </td>
                           <td className="px-4 py-3.5">
-                            <p className="text-[#706F6F]">{p.sector}</p>
-                            <p className="text-[11px] text-[#8ABB2F]">
+                            <p className="text-slate-600">{p.sector}</p>
+                            <p className="text-[11px] font-medium text-[#6A991F]">
                               {p.estado_ruta || "Habilitado Todo el Año"}
                             </p>
                           </td>
                           <td className="px-4 py-3.5">
                             {cantFotos > 0 ? (
-                              <span className="inline-flex items-center gap-1 rounded bg-[#8ABB2F]/15 px-2.5 py-0.5 text-xs font-medium text-[#8ABB2F] border border-[#8ABB2F]/30">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[#8ABB2F]/30 bg-[#8ABB2F]/15 px-2.5 py-0.5 text-xs font-semibold text-[#5E881A]">
                                 {cantFotos} foto(s)
                               </span>
                             ) : (
-                              <span className="text-xs text-[#706F6F]">Por defecto</span>
+                              <span className="text-xs text-slate-400">Por defecto</span>
                             )}
                           </td>
                           <td className="px-4 py-3.5">
@@ -1204,7 +1266,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                               <button
                                 type="button"
                                 onClick={() => abrirModalEditar(feature)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-1.5 text-xs font-medium text-[#706F6F] hover:border-[#00B2E6] hover:text-[#00B2E6] transition cursor-pointer"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#3662B2]/20 bg-white px-3 py-1.5 text-xs font-medium text-[#1e3a5f] transition hover:border-[#00B2E6] hover:text-[#00B2E6]"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                                 Editar / Fotos
@@ -1212,7 +1274,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                               <button
                                 type="button"
                                 onClick={() => handleEliminarHito(p.id_hito, p.titulo)}
-                                className="inline-flex items-center justify-center rounded-lg border border-[#3662B2] bg-[#0a111a] p-1.5 text-[#706F6F] hover:border-red-500 hover:text-red-400 transition cursor-pointer"
+                                className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-500 transition hover:bg-rose-100"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
@@ -1228,27 +1290,28 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
           </>
         )}
 
-        {/* ========================================================= */}
-        {/* PESTAÑA 2: CATEGORÍAS PERSONALIZADAS DEL MAPA             */}
-        {/* ========================================================= */}
+        {/* PESTAÑA 2: CATEGORÍAS PERSONALIZADAS DEL MAPA */}
         {tabActiva === "categorias" && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <form
-              onSubmit={handleCrearCategoria}
-              className="lg:col-span-5 rounded-xl border border-[#00B2E6]/30 bg-[#0b111c] p-6 space-y-4 h-fit"
+              onSubmit={handleGuardarCategoria}
+              className="h-fit space-y-4 rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-6 shadow-sm lg:col-span-5"
             >
-              <div className="flex items-center gap-2 border-b border-[#3662B2] pb-3">
+              <div className="flex items-center gap-2 border-b border-[#3662B2]/25 pb-3">
                 <Palette className="h-5 w-5 text-[#00B2E6]" />
-                <h2 className="font-serif text-lg font-bold text-white">Crear Nueva Categoría</h2>
+                <h2 className="font-serif text-lg font-bold text-[#1e3a5f]">
+                  {editandoCatId ? "Editar Categoría" : "Crear Nueva Categoría"}
+                </h2>
               </div>
 
-              <p className="text-xs text-[#706F6F]">
-                Las categorías creadas aquí aparecerán automáticamente como botones de filtro en la
-                barra superior del Mapa 3D.
+              <p className="text-xs text-slate-500">
+                {editandoCatId
+                  ? "Modifica el nombre, color o ícono de la categoría seleccionada."
+                  : "Las categorías creadas aquí aparecerán automáticamente como botones de filtro en la barra del Mapa 3D."}
               </p>
 
               <div>
-                <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                   Nombre de la Categoría *
                 </label>
                 <input
@@ -1256,14 +1319,14 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                   value={nuevaCatNombre}
                   onChange={(e) => setNuevaCatNombre(e.target.value)}
                   placeholder="Ej: Gastronomía, Cultura Pehuenche..."
-                  className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                  className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:bg-white focus:outline-none"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                     Color Distintivo
                   </label>
                   <div className="flex items-center gap-2">
@@ -1271,14 +1334,14 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                       type="color"
                       value={nuevaCatColor}
                       onChange={(e) => setNuevaCatColor(e.target.value)}
-                      className="h-10 w-14 cursor-pointer rounded border border-[#3662B2] bg-[#0a111a]"
+                      className="h-10 w-14 cursor-pointer rounded-lg border border-[#3662B2]/20 bg-white p-0.5"
                     />
-                    <span className="font-mono text-xs text-[#706F6F]">{nuevaCatColor}</span>
+                    <span className="font-mono text-xs text-slate-500">{nuevaCatColor}</span>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                     Ícono por defecto
                   </label>
                   <input
@@ -1286,21 +1349,34 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                     value={nuevaCatIcono}
                     onChange={(e) => setNuevaCatIcono(e.target.value)}
                     maxLength={4}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-center text-lg text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-center text-lg text-[#1e3a5f] focus:border-[#00B2E6] focus:outline-none"
                   />
                 </div>
               </div>
 
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-[#00B2E6] py-2.5 text-sm font-bold text-[#0a111a] hover:bg-[#3662B2] transition cursor-pointer"
-              >
-                + Agregar Categoría al Mapa
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 cursor-pointer rounded-xl bg-[#00B2E6] py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-[#009BC9]"
+                >
+                  {editandoCatId
+                    ? "Guardar Cambios"
+                    : "+ Agregar Categoría al Mapa"}
+                </button>
+                {editandoCatId && (
+                  <button
+                    type="button"
+                    onClick={cancelarEdicionCategoria}
+                    className="cursor-pointer rounded-xl border border-[#3662B2]/25 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-[#DFE8F1]"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
             </form>
 
-            <div className="lg:col-span-7 rounded-xl border border-[#3662B2] bg-[#0b111c] p-6">
-              <h2 className="font-serif text-lg font-bold text-white mb-4">
+            <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-6 shadow-sm lg:col-span-7">
+              <h2 className="mb-4 font-serif text-lg font-bold text-[#1e3a5f]">
                 Categorías Activas en el Mapa
               </h2>
               <div className="space-y-3">
@@ -1308,34 +1384,49 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                   const cantidadHitos = hitos.filter(
                     (h) => h.properties.categoria === cat.nombre
                   ).length;
+                  const estaEditando = editandoCatId === cat.id;
                   return (
                     <div
                       key={cat.id}
-                      className="flex items-center justify-between rounded-xl border border-[#3662B2] bg-[#0a111a] px-4 py-3"
+                      className={`flex items-center justify-between rounded-xl border px-4 py-3 transition ${
+                        estaEditando
+                          ? "border-[#00B2E6] bg-[#00B2E6]/10"
+                          : "border-[#3662B2]/25 bg-[#DFE8F1]"
+                      }`}
                     >
                       <div className="flex items-center gap-3">
                         <span
-                          className="flex h-10 w-10 items-center justify-center rounded-full text-lg text-white shadow"
+                          className="flex h-10 w-10 items-center justify-center rounded-full text-lg text-white shadow-sm"
                           style={{ backgroundColor: cat.color_hex }}
                         >
                           {cat.icono}
                         </span>
                         <div>
-                          <p className="font-bold text-white">{cat.nombre}</p>
-                          <p className="text-xs text-[#706F6F]">
+                          <p className="font-bold text-[#1e3a5f]">{cat.nombre}</p>
+                          <p className="text-xs text-slate-500">
                             {cantidadHitos} hito(s) asociados • Color {cat.color_hex}
                           </p>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleEliminarCategoria(cat)}
-                        className="rounded-lg border border-[#3662B2] p-2 text-[#706F6F] hover:border-red-500 hover:text-red-400 transition cursor-pointer"
-                        title="Eliminar categoría"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => iniciarEdicionCategoria(cat)}
+                          className="cursor-pointer rounded-lg border border-[#3662B2]/20 bg-white p-2 text-[#1e3a5f] transition hover:border-[#00B2E6] hover:text-[#00B2E6]"
+                          title="Editar categoría"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEliminarCategoria(cat)}
+                          className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-500 transition hover:bg-rose-100"
+                          title="Eliminar categoría"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1344,35 +1435,33 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
           </div>
         )}
 
-        {/* ========================================================= */}
-        {/* PESTAÑA 3: AJUSTES GENERALES DEL MAPA                     */}
-        {/* ========================================================= */}
+        {/* PESTAÑA 3: AJUSTES GENERALES DEL MAPA */}
         {tabActiva === "ajustes" && (
           <form
             onSubmit={handleGuardarConfiguracion}
-            className="max-w-2xl rounded-xl border border-[#00B2E6]/30 bg-[#0b111c] p-6 space-y-5"
+            className="max-w-2xl space-y-5 rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-6 shadow-sm"
           >
-            <div className="flex items-center gap-2 border-b border-[#3662B2] pb-3">
+            <div className="flex items-center gap-2 border-b border-[#3662B2]/25 pb-3">
               <Compass className="h-5 w-5 text-[#00B2E6]" />
-              <h2 className="font-serif text-lg font-bold text-white">
+              <h2 className="font-serif text-lg font-bold text-[#1e3a5f]">
                 Identidad y Textos del Mapa Interactivo
               </h2>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+              <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                 Subtítulo Institucional (Cintillo superior)
               </label>
               <input
                 type="text"
                 value={configMapa.subtitulo}
                 onChange={(e) => setConfigMapa({ ...configMapa, subtitulo: e.target.value })}
-                className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+              <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                 Título Principal del Mapa
               </label>
               <input
@@ -1381,13 +1470,13 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                 onChange={(e) =>
                   setConfigMapa({ ...configMapa, tituloPrincipal: e.target.value })
                 }
-                className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
-              className="rounded-lg bg-[#00B2E6] px-6 py-2.5 text-sm font-bold text-[#0a111a] hover:bg-[#3662B2] transition cursor-pointer"
+              className="cursor-pointer rounded-xl bg-[#00B2E6] px-6 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-[#009BC9]"
             >
               Guardar Ajustes del Mapa
             </button>
@@ -1395,25 +1484,23 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
         )}
       </main>
 
-      {/* ========================================================= */}
-      {/* MODAL CREAR / EDITAR HITO + CARGA DE FOTOS                */}
-      {/* ========================================================= */}
+      {/* MODAL CREAR / EDITAR HITO + CARGA DE FOTOS */}
       {modalAbierto && form && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#00B2E6]/50 bg-[#0b111c] p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#3662B2] pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#3662B2]/20 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#3662B2]/25 pb-4">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#00B2E6]">
                   {modoEdicion ? "Edición de Hito y Galería" : "Alta de Nuevo Punto Territorial"}
                 </p>
-                <h2 className="font-serif text-xl font-bold text-white">
+                <h2 className="font-serif text-xl font-bold text-[#1e3a5f]">
                   {modoEdicion ? form.titulo : "Crear Hito en el Mapa"}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setModalAbierto(false)}
-                className="rounded-lg border border-[#3662B2] p-1.5 text-[#706F6F] hover:text-white cursor-pointer"
+                className="cursor-pointer rounded-lg border border-[#3662B2]/20 p-1.5 text-slate-500 hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1421,29 +1508,29 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
             <form onSubmit={handleGuardarHito} className="mt-5 space-y-4">
               {errorForm && (
-                <div className="rounded-lg border border-red-500/50 bg-red-950/50 px-4 py-2.5 text-xs text-red-200">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-600">
                   {errorForm}
                 </div>
               )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">ID Hito</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">ID Hito</label>
                   <input
                     type="text"
                     value={form.id_hito}
                     disabled={modoEdicion}
                     onChange={(e) => setForm({ ...form, id_hito: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white disabled:opacity-50"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] disabled:opacity-60"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">Categoría</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Categoría</label>
                   <select
                     value={form.categoria}
                     onChange={(e) => handleCategoriaHitoChange(e.target.value)}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
                   >
                     {categorias.map((c) => (
                       <option key={c.id} value={c.nombre}>
@@ -1454,11 +1541,11 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">Sector</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Sector</label>
                   <select
                     value={form.sector}
                     onChange={(e) => setForm({ ...form, sector: e.target.value as SectorHito })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
                   >
                     <option value="Santa Bárbara">Santa Bárbara</option>
                     <option value="Quilaco">Quilaco</option>
@@ -1469,44 +1556,44 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                 <div className="sm:col-span-3">
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                     Título del Hito *
                   </label>
                   <input
                     type="text"
                     value={form.titulo}
                     onChange={(e) => setForm({ ...form, titulo: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">Ícono</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Ícono</label>
                   <input
                     type="text"
                     value={form.icono}
                     onChange={(e) => setForm({ ...form, icono: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-center text-lg text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-center text-lg text-[#1e3a5f]"
                     maxLength={4}
                   />
                 </div>
               </div>
 
-              {/* SECCIÓN DE IMÁGENES DE GALERÍA (MÁX. 15: LOCALES + LINKS) */}
-              <div className="rounded-xl border border-[#00B2E6]/30 bg-[#0a111a] p-4 space-y-3">
+              {/* SECCIÓN DE IMÁGENES DE GALERÍA */}
+              <div className="space-y-3 rounded-xl border border-[#3662B2]/25 bg-[#DFE8F1] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#00B2E6]">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#3662B2]">
                       Galería Multimedia del Hito ({form.imagenes.length} / 15)
                     </p>
-                    <p className="text-[11px] text-[#706F6F]">
+                    <p className="text-[11px] text-slate-500">
                       Combina fotos subidas desde tu PC y enlaces directos de internet (URL).
                     </p>
                   </div>
 
                   {form.imagenes.length < 15 && (
-                    <label className="inline-flex items-center gap-2 rounded-lg bg-[#00B2E6]/20 border border-[#00B2E6] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#00B2E6] hover:text-[#0a111a] transition cursor-pointer">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#00B2E6] bg-white px-3 py-1.5 text-xs font-bold text-[#009BC9] transition hover:bg-[#00B2E6] hover:text-white">
                       <ImagePlus className="h-4 w-4" />
                       {subiendoImagen ? "Procesando..." : "Subir desde PC"}
                       <input
@@ -1520,11 +1607,10 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                   )}
                 </div>
 
-                {/* Input para agregar imagen por Link (URL) */}
                 {form.imagenes.length < 15 && (
                   <div className="flex gap-2">
                     <div className="relative flex-1">
-                      <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#706F6F]" />
+                      <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                       <input
                         type="url"
                         value={urlImagenInput}
@@ -1536,13 +1622,13 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                           }
                         }}
                         placeholder="Pega aquí el enlace de una imagen (https://...)"
-                        className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] py-1.5 pl-8 pr-3 text-xs text-white placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
+                        className="w-full rounded-lg border border-[#3662B2]/20 bg-white py-1.5 pl-8 pr-3 text-xs text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
                       />
                     </div>
                     <button
                       type="button"
                       onClick={handleAgregarUrlImagen}
-                      className="rounded-lg border border-[#00B2E6]/50 bg-[#0a111a] px-3 py-1.5 text-xs font-bold text-[#00B2E6] hover:bg-[#00B2E6] hover:text-[#0a111a] transition cursor-pointer"
+                      className="cursor-pointer rounded-lg border border-[#00B2E6]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#009BC9] transition hover:bg-[#00B2E6] hover:text-white"
                     >
                       + Agregar Link
                     </button>
@@ -1550,7 +1636,7 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                 )}
 
                 {form.imagenes.length > 0 ? (
-                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                  <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
                     {form.imagenes.map((imgItem, idx) => {
                       const urlSegura =
                         typeof imgItem === "string" ? imgItem : imgItem?.url || "";
@@ -1566,22 +1652,22 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                       return (
                         <div
                           key={idx}
-                          className="flex flex-col sm:flex-row gap-3 rounded-lg border border-[#3662B2] bg-[#0a111a] p-2.5"
+                          className="flex flex-col gap-3 rounded-lg border border-[#3662B2]/25 bg-[#EEF3F8] p-2.5 sm:flex-row"
                         >
-                          <div className="relative h-24 w-full sm:w-36 shrink-0 overflow-hidden rounded-md border border-[#3662B2] bg-black">
+                          <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-md border border-[#3662B2]/25 bg-slate-100 sm:w-36">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={urlSegura}
                               alt={tituloSeguro || `Lámina ${idx + 1}`}
                               className="h-full w-full object-cover"
                             />
-                            <span className="absolute bottom-1 left-1 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-[#00B2E6]">
+                            <span className="absolute bottom-1 left-1 rounded bg-[#E8EFF6]/95 px-1.5 py-0.5 text-[9px] font-bold text-[#1e3a5f] shadow-sm">
                               #{String(idx + 1).padStart(2, "0")} • {esLink ? "URL" : "PC"}
                             </span>
                             <button
                               type="button"
                               onClick={() => quitarImagen(idx)}
-                              className="absolute top-1 right-1 rounded-full bg-red-600 p-1 text-white hover:bg-red-500 cursor-pointer"
+                              className="absolute right-1 top-1 cursor-pointer rounded-full bg-rose-600 p-1 text-white hover:bg-rose-500"
                               title="Quitar foto"
                             >
                               <X className="h-3 w-3" />
@@ -1596,169 +1682,168 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                                 actualizarMetaImagen(idx, "titulo", e.target.value)
                               }
                               placeholder={`Título de la imagen #${idx + 1}`}
-                              className="w-full rounded border border-[#3662B2] bg-[#0b111c] px-2.5 py-1 text-xs font-semibold text-white placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
+                              className="w-full rounded border border-[#3662B2]/20 bg-[#DFE8F1] px-2.5 py-1 text-xs font-semibold text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
                             />
                             <textarea
-                      rows={2}
-                      value={descSegura}
-                      onChange={(e) =>
-                        actualizarMetaImagen(idx, "descripcion", e.target.value)
-                      }
-                      placeholder="Escribe aquí la descripción específica de esta fotografía..."
-                      className="w-full rounded border border-[#3662B2] bg-[#0b111c] px-2.5 py-1 text-xs text-[#706F6F] placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
-                    />
+                              rows={2}
+                              value={descSegura}
+                              onChange={(e) =>
+                                actualizarMetaImagen(idx, "descripcion", e.target.value)
+                              }
+                              placeholder="Escribe aquí la descripción específica de esta fotografía..."
+                              className="w-full rounded border border-[#3662B2]/20 bg-[#DFE8F1] px-2.5 py-1 text-xs text-slate-600 placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
+                            />
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <label className="inline-flex items-center gap-1.5 rounded border border-[#00B2E6]/60 bg-[#00B2E6]/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#00B2E6] hover:text-[#0a111a] cursor-pointer transition">
-                        <Volume2 className="h-3 w-3" />
-                        {audioImgSeguro ? "Cambiar MP3" : "Audio de foto"}
-                        <input
-                          type="file"
-                          accept="audio/*"
-                          onChange={(e) => handleSubirAudioImagen(idx, e)}
-                          className="hidden"
-                        />
-                      </label>
-                      <input
-                        type="text"
-                        value={audioImgSeguro}
-                        onChange={(e) =>
-                          actualizarMetaImagen(idx, "audio_url", e.target.value)
-                        }
-                        placeholder="O URL de audio para esta foto..."
-                        className="flex-1 min-w-[140px] rounded border border-[#3662B2] bg-[#0b111c] px-2 py-1 text-[11px] text-[#706F6F] placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
-                      />
-                      {audioImgSeguro && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            actualizarMetaImagen(idx, "audio_url", "")
-                          }
-                          className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-[11px] text-red-400 hover:bg-red-600 hover:text-white cursor-pointer"
-                        >
-                          Quitar
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#00B2E6]/40 bg-[#00B2E6]/10 px-2.5 py-1 text-[11px] font-semibold text-[#009BC9] transition hover:bg-[#00B2E6] hover:text-white">
+                                <Volume2 className="h-3 w-3" />
+                                {audioImgSeguro ? "Cambiar MP3" : "Audio de foto"}
+                                <input
+                                  type="file"
+                                  accept="audio/*"
+                                  onChange={(e) => handleSubirAudioImagen(idx, e)}
+                                  className="hidden"
+                                />
+                              </label>
+                              <input
+                                type="text"
+                                value={audioImgSeguro}
+                                onChange={(e) =>
+                                  actualizarMetaImagen(idx, "audio_url", e.target.value)
+                                }
+                                placeholder="O URL de audio para esta foto..."
+                                className="min-w-[140px] flex-1 rounded border border-[#3662B2]/20 bg-[#DFE8F1] px-2 py-1 text-[11px] text-slate-600 placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
+                              />
+                              {audioImgSeguro && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    actualizarMetaImagen(idx, "audio_url", "")
+                                  }
+                                  className="cursor-pointer rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-100"
+                                >
+                                  Quitar
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-dashed border-[#3662B2] py-5 text-center text-xs text-[#706F6F]">
+                  <div className="rounded-lg border border-dashed border-[#3662B2]/25 bg-white py-5 text-center text-xs text-slate-500">
                     Sin fotos personalizadas (el mapa mostrará las 3 láminas ilustrativas por defecto).
                   </div>
                 )}
-
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                   Descripción Corta *
                 </label>
                 <input
                   type="text"
                   value={form.descripcion_corta}
                   onChange={(e) => setForm({ ...form, descripcion_corta: e.target.value })}
-                  className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                  className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
                   required
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+              <div className="space-y-3">
+                <label className="block text-xs font-semibold text-[#1e3a5f]">
                   Contenido Didáctico *
                 </label>
-                
-                {/* SECCIÓN DE AUDIOGUÍA DEL HITO */}
-              <div className="rounded-xl border border-[#00B2E6]/30 bg-[#0a111a] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#00B2E6] flex items-center gap-1.5">
-                      <Volume2 className="h-4 w-4" />
-                      Audioguía del Hito (Opcional)
-                    </p>
-                    <p className="text-[11px] text-[#706F6F]">
-                      Si lo dejas vacío, el hito no mostrará reproductor de audioguía en el mapa.
-                    </p>
+
+                <div className="space-y-3 rounded-xl border border-[#3662B2]/25 bg-[#DFE8F1] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#3662B2]">
+                        <Volume2 className="h-4 w-4 text-[#00B2E6]" />
+                        Audioguía del Hito (Opcional)
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Si lo dejas vacío, el hito no mostrará reproductor de audioguía en el mapa.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#00B2E6] bg-white px-3 py-1.5 text-xs font-bold text-[#009BC9] transition hover:bg-[#00B2E6] hover:text-white">
+                        {subiendoAudio ? "Cargando..." : "Subir MP3"}
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          onChange={handleSubirAudio}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {form.audio_url && (
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, audio_url: "", audio_titulo: "" })}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Quitar Audio
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-2 rounded-lg bg-[#00B2E6]/20 border border-[#00B2E6] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#00B2E6] hover:text-[#0a111a] transition cursor-pointer">
-                      {subiendoAudio ? "Cargando..." : "Subir MP3"}
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        onChange={handleSubirAudio}
-                        className="hidden"
-                      />
-                    </label>
-
-                    {form.audio_url && (
-                      <button
-                        type="button"
-                        onClick={() => setForm({ ...form, audio_url: "", audio_titulo: "" })}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs font-bold text-red-400 hover:bg-red-600 hover:text-white transition cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Quitar Audio
-                      </button>
-                    )}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={form.audio_titulo}
+                      onChange={(e) => setForm({ ...form, audio_titulo: e.target.value })}
+                      placeholder="Título del audio (ej: Audioguía de Sala)"
+                      className="w-full rounded-lg border border-[#3662B2]/20 bg-white px-3 py-1.5 text-xs text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={form.audio_url}
+                      onChange={(e) => setForm({ ...form, audio_url: e.target.value })}
+                      placeholder="O pega ruta / URL del audio (/audios/hito.mp3 o https://...)"
+                      className="w-full rounded-lg border border-[#3662B2]/20 bg-white px-3 py-1.5 text-xs text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
+                    />
                   </div>
+
+                  {form.audio_url && (
+                    <audio controls src={form.audio_url} className="h-9 w-full rounded-lg" />
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={form.audio_titulo}
-                    onChange={(e) => setForm({ ...form, audio_titulo: e.target.value })}
-                    placeholder="Título del audio (ej: Audioguía de Sala)"
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-1.5 text-xs text-white placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={form.audio_url}
-                    onChange={(e) => setForm({ ...form, audio_url: e.target.value })}
-                    placeholder="O pega ruta / URL del audio (/audios/hito.mp3 o https://...)"
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-1.5 text-xs text-white placeholder-[#706F6F] focus:border-[#00B2E6] focus:outline-none"
-                  />
-                </div>
-
-                {form.audio_url && (
-                  <audio controls src={form.audio_url} className="h-9 w-full rounded-lg" />
-                )}
-              </div>
                 <textarea
                   rows={3}
                   value={form.contenido_didactico}
                   onChange={(e) => setForm({ ...form, contenido_didactico: e.target.value })}
-                  className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                  className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                     Horario de Acceso
                   </label>
                   <input
                     type="text"
                     value={form.horario_acceso}
                     onChange={(e) => setForm({ ...form, horario_acceso: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                     Estado de Ruta
                   </label>
                   <select
                     value={form.estado_ruta}
                     onChange={(e) => setForm({ ...form, estado_ruta: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 text-sm text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
                   >
                     <option value="Habilitado Todo el Año">Habilitado Todo el Año</option>
                     <option value="Abierto en Temporada Estival">Abierto en Temporada Estival</option>
@@ -1770,38 +1855,39 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">Longitud</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Longitud</label>
                   <input
                     type="text"
                     value={form.longitud}
                     onChange={(e) => setForm({ ...form, longitud: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 font-mono text-sm text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 font-mono text-sm text-[#1e3a5f]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">Latitud</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Latitud</label>
                   <input
                     type="text"
                     value={form.latitud}
                     onChange={(e) => setForm({ ...form, latitud: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 font-mono text-sm text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 font-mono text-sm text-[#1e3a5f]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#706F6F] mb-1">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                     Modelo 3D (.glb)
                   </label>
                   <input
                     type="text"
                     value={form.modelo_3d}
                     onChange={(e) => setForm({ ...form, modelo_3d: e.target.value })}
-                    className="w-full rounded-lg border border-[#3662B2] bg-[#0a111a] px-3 py-2 font-mono text-xs text-white"
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 font-mono text-xs text-[#1e3a5f]"
                     placeholder="/uploads/modelos/..."
                   />
                 </div>
               </div>
+
               <MiniMapaSelector
                 latitud={form.latitud}
                 longitud={form.longitud}
@@ -1815,17 +1901,17 @@ const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
                 }
               />
 
-              <div className="flex items-center justify-end gap-3 border-t border-[#3662B2] pt-4">
+              <div className="flex items-center justify-end gap-3 border-t border-[#3662B2]/25 pt-4">
                 <button
                   type="button"
                   onClick={() => setModalAbierto(false)}
-                  className="rounded-lg border border-[#3662B2] px-4 py-2 text-sm font-medium text-[#706F6F] hover:text-white cursor-pointer"
+                  className="cursor-pointer rounded-xl border border-[#3662B2]/25 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#00B2E6] px-5 py-2 text-sm font-bold text-[#0a111a] hover:bg-[#3662B2] cursor-pointer"
+                  className="cursor-pointer rounded-xl bg-[#00B2E6] px-5 py-2 text-sm font-bold text-white shadow-md hover:bg-[#009BC9]"
                 >
                   {modoEdicion ? "Guardar Cambios" : "Crear Hito"}
                 </button>
