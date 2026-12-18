@@ -7,6 +7,7 @@ import { ArrowLeft, ShieldCheck } from "lucide-react";
 export default function BotonVolverBackoffice() {
   const [esAdmin, setEsAdmin] = useState(false);
   const [panelAbierto, setPanelAbierto] = useState(false);
+  const [galeriaAbierta, setGaleriaAbierta] = useState(false);
 
   useEffect(() => {
     let activo = true;
@@ -35,15 +36,22 @@ export default function BotonVolverBackoffice() {
       setPanelAbierto(Boolean(custom.detail));
     };
 
+    const handleGaleria = (e: Event) => {
+      const custom = e as CustomEvent<boolean>;
+      setGaleriaAbierta(Boolean(custom.detail));
+    };
+
     window.addEventListener("angostura:panel-hito", handlePanel);
+    window.addEventListener("angostura:galeria-abierta", handleGaleria);
 
     return () => {
       activo = false;
       window.removeEventListener("angostura:panel-hito", handlePanel);
+      window.removeEventListener("angostura:galeria-abierta", handleGaleria);
     };
   }, []);
 
-  if (!esAdmin) return null;
+  if (!esAdmin || galeriaAbierta) return null;
 
   return (
     <Link

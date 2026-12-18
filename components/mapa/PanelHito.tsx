@@ -123,9 +123,10 @@ export default function PanelHito({
   const estadoRuta = hitoExt.estado_ruta?.trim() || "Habilitado Todo el Año";
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const listaScrollRef = useRef<HTMLDivElement | null>(null);
   const [reproduciendo, setReproduciendo] = useState(false);
 
-  // Detiene y reinicia el audio al cambiar de hito o desmontar el panel
+  // Detiene/reinicia el audio y vuelve el scroll de tarjetas arriba al cambiar de hito
   useEffect(() => {
     const audio = audioRef.current;
     if (audio) {
@@ -133,6 +134,10 @@ export default function PanelHito({
       audio.currentTime = 0;
     }
     setReproduciendo(false);
+
+    if (listaScrollRef.current) {
+      listaScrollRef.current.scrollTop = 0;
+    }
 
     return () => {
       if (audio) {
@@ -223,14 +228,14 @@ export default function PanelHito({
         </span>
       </button>
 
-      {/* Contenedor con scroll interno */}
-      <div className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-[#f1f5f9] [&::-webkit-scrollbar-thumb]:bg-[#00B2E6]/50 [&::-webkit-scrollbar-thumb]:rounded-full">
+      {/* Contenedor principal sin scroll global: arriba fijo, abajo scrollean solo las imágenes */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
         {/* Tirador móvil */}
-        <div className="w-12 h-1.5 bg-[#706F6F]/30 rounded-full mx-auto mt-3 md:hidden" />
+        <div className="shrink-0 w-12 h-1.5 bg-[#706F6F]/30 rounded-full mx-auto mt-3 md:hidden" />
 
-        {/* CABECERA HERO */}
+        {/* CABECERA HERO (FIJA) */}
         <div
-          className="relative py-6 px-6 border-b border-[#00B2E6]/25 overflow-hidden"
+          className="shrink-0 relative py-5 px-6 border-b border-[#00B2E6]/25 overflow-hidden"
           style={{
             backgroundImage: "linear-gradient(45deg, #3662B2 0%, #00B2E6 100%)",
           }}
@@ -266,80 +271,97 @@ export default function PanelHito({
           </div>
         </div>
 
-        {/* CUADRÍCULA 2x2 DE METADATOS TÉCNICOS */}
-        <div className="px-6 py-5">
-          <div className="flex items-center">
-            <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
-            <div className="h-[1px] flex-1 bg-[#00B2E6]/35" />
-            <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+        {/* METADATOS + RELATO EDITORIAL (con scroll propio si el texto es largo) */}
+        <div className="shrink-0 max-h-[38%] overflow-y-auto [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-[#00B2E6]/40 [&::-webkit-scrollbar-thumb]:rounded-full">
+          {/* CUADRÍCULA 2x2 DE METADATOS TÉCNICOS */}
+          <div className="px-6 py-3">
+            <div className="flex items-center">
+              <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+              <div className="h-[1px] flex-1 bg-[#00B2E6]/35" />
+              <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-y-3 gap-x-4 py-3">
+              <div>
+                <span className="text-[11px] font-medium text-[#706F6F] block">
+                  Sector Territorial:
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[#3662B2]">
+                  {hito.sector}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-[11px] font-medium text-[#706F6F] block">
+                  Categoría de Hito:
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#3662B2]">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                    style={{ backgroundColor: hito.color_hex }}
+                  />
+                  <span>{hito.categoria}</span>
+                </span>
+              </div>
+
+              <div>
+                <span className="text-[11px] font-medium text-[#706F6F] block">
+                  Horario de Acceso:
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[#3662B2]">
+                  {hito.horario_acceso}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-[11px] font-medium text-[#706F6F] block">
+                  Estado de Ruta:
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[#8ABB2F]">
+                  {estadoRuta}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center">
+              <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+              <div className="h-[1px] flex-1 bg-[#00B2E6]/35" />
+              <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-y-4 gap-x-4 py-4">
-            <div>
-              <span className="text-[11px] font-medium text-[#706F6F] block">
-                Sector Territorial:
-              </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#3662B2]">
-                {hito.sector}
-              </span>
-            </div>
+          {/* RELATO EDITORIAL PRINCIPAL + BOTÓN DE GALERÍA */}
+          <div className="px-6 pb-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-[#00B2E6] font-semibold mb-1.5">
+              {hito.descripcion_corta}
+            </p>
 
-            <div>
-              <span className="text-[11px] font-medium text-[#706F6F] block">
-                Categoría de Hito:
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#3662B2]">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
-                  style={{ backgroundColor: hito.color_hex }}
-                />
-                <span>{hito.categoria}</span>
-              </span>
-            </div>
+            <p className="text-sm font-normal text-[#706F6F] leading-relaxed mb-3">
+              {hito.contenido_didactico}
+            </p>
 
-            <div>
-              <span className="text-[11px] font-medium text-[#706F6F] block">
-                Horario de Acceso:
-              </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#3662B2]">
-                {hito.horario_acceso}
-              </span>
-            </div>
-
-            <div>
-              <span className="text-[11px] font-medium text-[#706F6F] block">
-                Estado de Ruta:
-              </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#8ABB2F]">
-                {estadoRuta}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center">
-            <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
-            <div className="h-[1px] flex-1 bg-[#00B2E6]/35" />
-            <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+            <button
+              type="button"
+              onClick={() => onAbrirGaleria(0)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#00B2E6] hover:text-[#3662B2] transition cursor-pointer"
+            >
+              <span>Explorar galería e historia de este hito</span>
+              <span>↗</span>
+            </button>
           </div>
         </div>
 
-        {/* RELATO EDITORIAL PRINCIPAL + AUDIOGUÍA REAL + BOTÓN DE GALERÍA */}
-        <div className="px-6 pb-5">
-          <p className="text-xs uppercase tracking-[0.12em] text-[#00B2E6] font-semibold mb-2">
-            {hito.descripcion_corta}
-          </p>
-
-          <p className="text-sm font-normal text-[#706F6F] leading-relaxed mb-4">
-            {hito.contenido_didactico}
-          </p>
-
-          {audioUrl && (
-            <div className="bg-[#f4f8fb] border border-[#00B2E6]/30 rounded-xl p-3 mb-4 flex items-center justify-between gap-3">
+        {/* BARRA DE AUDIOGUÍA (SIEMPRE VISIBLE, JUSTO ARRIBA DE LA GALERÍA) */}
+        {audioUrl && (
+          <div className="shrink-0 px-6 pt-2 pb-1">
+            <div className="bg-[#f4f8fb] border border-[#00B2E6]/35 rounded-xl p-2.5 flex items-center justify-between gap-3 shadow-sm">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={toggleAudioHito}
-                  title={reproduciendo ? "Pausar audioguía" : "Reproducir audioguía"}
+                  title={
+                    reproduciendo ? "Pausar audioguía" : "Reproducir audioguía"
+                  }
                   style={{
                     backgroundImage: reproduciendo
                       ? "linear-gradient(45deg, #FF8031 0%, #FFCD00 100%)"
@@ -364,39 +386,38 @@ export default function PanelHito({
                 {reproduciendo ? "ON" : "MP3"}
               </span>
             </div>
-          )}
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => onAbrirGaleria(0)}
-            className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#00B2E6] hover:text-[#3662B2] transition cursor-pointer"
+        {/* SECCIÓN: CONTENIDO DESTACADO (TÍTULO FIJO + SCROLL SOLO EN LAS TARJETAS) */}
+        <div className="flex-1 min-h-0 flex flex-col px-6 pb-3">
+          {/* Separador y encabezado fijos */}
+          <div className="shrink-0">
+            <div className="flex items-center my-3">
+              <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+              <div className="h-[1px] flex-1 bg-[#00B2E6]/35" />
+              <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#3662B2]">
+                CONTENIDO DESTACADO EN{" "}
+                {TOUCH_SHORT_LABELS[hito.id_hito]?.toUpperCase() || "ESTE HITO"}
+              </h3>
+
+              <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FF8031]/12 border border-[#FF8031]/40 text-[9px] font-bold uppercase tracking-wider text-[#FF8031]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#FF8031] animate-ping" />
+                Toca para abrir
+              </span>
+            </div>
+          </div>
+
+          {/* Lista de imágenes con scroll independiente */}
+          <div
+            ref={listaScrollRef}
+            onScroll={onActividad}
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1.5 pb-2 flex flex-col gap-3 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-[#f1f5f9] [&::-webkit-scrollbar-thumb]:bg-[#00B2E6]/50 [&::-webkit-scrollbar-thumb]:rounded-full"
           >
-            <span>Explorar galería e historia de este hito</span>
-            <span>↗</span>
-          </button>
-        </div>
-
-        {/* SECCIÓN: CONTENIDO DESTACADO EN EL HITO */}
-        <div className="px-6 pb-6">
-          <div className="flex items-center mb-4">
-            <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
-            <div className="h-[1px] flex-1 bg-[#00B2E6]/35" />
-            <div className="w-1.5 h-1.5 rotate-45 bg-[#00B2E6]" />
-          </div>
-
-          <div className="flex items-center justify-between gap-2 mb-3.5">
-            <h3 className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#3662B2]">
-              CONTENIDO DESTACADO EN{" "}
-              {TOUCH_SHORT_LABELS[hito.id_hito]?.toUpperCase() || "ESTE HITO"}
-            </h3>
-
-            <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FF8031]/12 border border-[#FF8031]/40 text-[9px] font-bold uppercase tracking-wider text-[#FF8031]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FF8031] animate-ping" />
-              Toca para abrir
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-3.5">
             {destacados.map((item, idx) => {
               const delay = `${0.4 + idx * 0.7}s`;
               return (
@@ -410,7 +431,7 @@ export default function PanelHito({
                     }
                     onAbrirGaleria(idx);
                   }}
-                  className="group relative min-h-[104px] w-full rounded-xl overflow-hidden text-left py-3.5 pr-4 pl-5 bg-white hover:bg-[#f7fbfe] flex flex-col justify-between transition-all duration-300 cursor-pointer active:scale-[0.97]"
+                  className="shrink-0 group relative min-h-[104px] w-full rounded-xl overflow-hidden text-left py-3.5 pr-4 pl-5 bg-white hover:bg-[#f7fbfe] flex flex-col justify-between transition-all duration-300 cursor-pointer active:scale-[0.97]"
                   style={{
                     animation: `destacadoGlow 5.8s ease-in-out ${delay} infinite`,
                   }}

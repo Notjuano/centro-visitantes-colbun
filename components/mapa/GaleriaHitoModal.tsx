@@ -33,6 +33,7 @@ export default function GaleriaHitoModal({
 }: GaleriaHitoModalProps) {
   const textoScrollRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [imgError, setImgError] = useState(false);
   const [reproduciendo, setReproduciendo] = useState(false);
 
@@ -51,6 +52,18 @@ export default function GaleriaHitoModal({
       textoScrollRef.current.scrollTop = 0;
     }
     setImgError(false);
+  }, [indiceDestacado, hito.id_hito]);
+
+  // Centra automáticamente la lámina activa en la barra inferior
+  useEffect(() => {
+    const tabActivo = tabRefs.current[indiceDestacado];
+    if (tabActivo) {
+      tabActivo.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    }
   }, [indiceDestacado, hito.id_hito]);
 
   // Reproduce automáticamente el audio de la lámina al abrirla o cambiar de imagen
@@ -83,6 +96,17 @@ export default function GaleriaHitoModal({
     };
   }, [audioUrl, indiceDestacado, hito.id_hito]);
 
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("angostura:galeria-abierta", { detail: true })
+    );
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent("angostura:galeria-abierta", { detail: false })
+      );
+    };
+  }, []);
+
   const toggleAudioLamina = () => {
     onActividad();
     const audio = audioRef.current;
@@ -100,12 +124,7 @@ export default function GaleriaHitoModal({
     }
   };
 
-  const gridColsClass =
-    destacados.length === 1
-      ? "grid-cols-1"
-      : destacados.length === 2
-      ? "grid-cols-2"
-      : "grid-cols-3";
+  const usarScrollHorizontal = destacados.length > 3;
 
   return (
     <div
@@ -367,23 +386,33 @@ export default function GaleriaHitoModal({
           </button>
         </div>
 
-        {/* Fila 2: Selector directo de láminas */}
+        {/* Fila 2: Selector directo de láminas (siempre 1 fila con scroll horizontal) */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="pointer-events-auto w-full max-w-3xl bg-white/95 backdrop-blur-xl border border-white/90 rounded-2xl p-1.5 shadow-[0_16px_38px_rgba(16,38,84,0.26),0_0_0_1px_rgba(0,178,230,0.22)]"
         >
-          <div className={`grid ${gridColsClass} gap-1.5 sm:gap-2`}>
+          <div
+            onScroll={onActividad}
+            className="flex flex-nowrap items-center gap-1.5 sm:gap-2 overflow-x-auto scroll-smooth pb-0.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-[#f1f5f9] [&::-webkit-scrollbar-thumb]:bg-[#00B2E6]/50 [&::-webkit-scrollbar-thumb]:rounded-full"
+          >
             {destacados.map((item, idx) => {
               const activo = indiceDestacado === idx;
               return (
                 <button
                   key={idx}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
                   type="button"
                   onClick={() => {
                     onActividad();
                     onChangeIndice(idx);
                   }}
-                  className={`px-3.5 py-2.5 rounded-xl border text-left transition cursor-pointer active:scale-[0.98] ${
+                  className={`${
+                    usarScrollHorizontal
+                      ? "shrink-0 min-w-[170px] max-w-[215px]"
+                      : "flex-1 min-w-0"
+                  } px-3.5 py-2.5 rounded-xl border text-left transition cursor-pointer active:scale-[0.98] ${
                     activo
                       ? "bg-[#00B2E6]/15 border-[#00B2E6] shadow-sm"
                       : "bg-transparent hover:bg-[#f1f6fb] border-transparent"
