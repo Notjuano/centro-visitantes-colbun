@@ -9,6 +9,7 @@ import {
   type HitoGeoJSON,
 } from "@/data/hitosAngostura";
 import { INACTIVITY_LIMIT_MS } from "@/lib/mapaTerreno";
+import type { ConfiguracionPortada, EtiquetaMapa } from "@/types/mapaConfig";
 import LienzoMapa3D, { type LienzoMapa3DHandle } from "./LienzoMapa3D";
 import PortadaAngostura from "./PortadaAngostura";
 import ControlesMapa from "./ControlesMapa";
@@ -20,6 +21,10 @@ export { projectGeoToCanvas } from "@/lib/mapaTerreno";
 type MapaTerritorialProps = {
   /** Catálogo de hitos; admite alimentación desde la API de sala. */
   hitos?: HitoGeoJSON;
+  /** Configuración editable de la portada desde PostgreSQL. */
+  portada?: ConfiguracionPortada | null;
+  /** Etiquetas geográficas editables del mapa (ríos, cerros, comunas, sectores). */
+  etiquetas?: EtiquetaMapa[];
   /** Ruta opcional para compatibilidad con el contenedor de sala. */
   rutaQR?: string;
   /** Oculta portada, controles y paneles cuando se usa como fondo del login. */
@@ -28,6 +33,8 @@ type MapaTerritorialProps = {
 
 export default function MapaTerritorial({
   hitos = HITOS_ANGOSTURA_MOCK,
+  portada = null,
+  etiquetas = [],
   modoFondo = false,
 }: MapaTerritorialProps) {
   const lienzoRef = useRef<LienzoMapa3DHandle | null>(null);
@@ -197,6 +204,7 @@ export default function MapaTerritorial({
       <LienzoMapa3D
         ref={lienzoRef}
         hitos={hitosNormalizados}
+        etiquetas={etiquetas}
         modoReposo={modoReposo}
         categoriaActiva={categoriaActiva}
         hitoSeleccionado={hitoSeleccionado}
@@ -207,7 +215,11 @@ export default function MapaTerritorial({
       />
 
       {!modoFondo && modoReposo && (
-        <PortadaAngostura onIniciar={iniciarExploracion} />
+        <PortadaAngostura
+          onIniciar={iniciarExploracion}
+          totalHitos={hitosNormalizados.length}
+          portada={portada}
+        />
       )}
 
       {!modoFondo && !modoReposo && (

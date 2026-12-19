@@ -27,6 +27,7 @@ import {
   getTerrainBaseZ,
   buildStaticGroundCanvas,
 } from "@/lib/mapaTerreno";
+import type { EtiquetaMapa } from "@/types/mapaConfig";
 
 export interface LienzoMapa3DHandle {
   zoomIn: () => void;
@@ -40,6 +41,7 @@ export interface LienzoMapa3DHandle {
 
 interface LienzoMapa3DProps {
   hitos?: HitoFeature[];
+  etiquetas?: EtiquetaMapa[];
   modoReposo: boolean;
   categoriaActiva: CategoriaHito | "Todas";
   hitoSeleccionado: HitoFeature["properties"] | null;
@@ -119,6 +121,7 @@ const LienzoMapa3D = forwardRef<LienzoMapa3DHandle, LienzoMapa3DProps>(
   function LienzoMapa3D(
     {
       hitos = HITOS_ANGOSTURA_MOCK.features,
+      etiquetas = [],
       modoReposo,
       categoriaActiva,
       hitoSeleccionado,
@@ -135,6 +138,12 @@ const LienzoMapa3D = forwardRef<LienzoMapa3DHandle, LienzoMapa3DProps>(
     const movingNotifiedRef = useRef<boolean>(false);
     const wheelTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const ripplesRef = useRef<TouchRipple[]>([]);
+
+    // Etiquetas dinámicas desde BD sin reiniciar la animación del canvas
+    const etiquetasRef = useRef<EtiquetaMapa[]>(etiquetas);
+    useEffect(() => {
+      etiquetasRef.current = etiquetas;
+    }, [etiquetas]);
 
     // Fauna dinámica persistente entre cambios de estado sin provocar re-renders
     const birdsRef = useRef<WildlifeBird[]>([]);
@@ -503,12 +512,13 @@ const LienzoMapa3D = forwardRef<LienzoMapa3DHandle, LienzoMapa3DProps>(
           wz = 0,
           font = `600 12px ${montserratFamily}`,
           color = "rgba(255, 255, 255, 0.62)",
-          withBadge = false
+          withBadge = false,
+          rotacionGrados = 0
         ) => {
           const pt = elevate(wx, wy, wz);
           ctx.save();
           ctx.translate(pt.x, pt.y);
-          ctx.rotate(-cam.yaw);
+          ctx.rotate(-cam.yaw + (rotacionGrados * Math.PI) / 180);
           ctx.scale(1, 1 / cam.pitch);
           ctx.font = font;
           ctx.textAlign = "center";
@@ -1102,64 +1112,103 @@ const LienzoMapa3D = forwardRef<LienzoMapa3DHandle, LienzoMapa3DProps>(
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Etiquetas geográficas sutiles en Montserrat corporativa (sin caja)
+        // Etiquetas geográficas dinámicas desde PostgreSQL (con fallback por si la BD aún no carga)
         if (!modoReposo) {
-          drawMapLabel(
-            "EMBALSE ANGOSTURA",
-            1255,
-            825,
-            0,
-            `800 17px ${montserratFamily}`,
-            "rgba(255, 255, 255, 0.74)"
-          );
-          drawMapLabel(
-            "RÍO HUEQUECURA",
-            825,
-            595,
-            0,
-            `600 11.5px ${montserratFamily}`,
-            "rgba(224, 242, 254, 0.62)"
-          );
-          drawMapLabel(
-            "RÍO BIOBÍO",
-            1685,
-            595,
-            0,
-            `600 11.5px ${montserratFamily}`,
-            "rgba(224, 242, 254, 0.62)"
-          );
-          drawMapLabel(
-            "LONCOPANGUE",
-            1910,
-            398,
-            0,
-            `600 11px ${montserratFamily}`,
-            "rgba(226, 232, 240, 0.55)"
-          );
-          drawMapLabel(
-            "PENÍNSULA SAN SEBASTIÁN",
-            1215,
-            480,
-            24,
-            `600 11px ${montserratFamily}`,
-            "rgba(226, 240, 234, 0.58)"
-          );
-          drawMapLabel(
-            "COMUNA DE SANTA BÁRBARA",
-            650,
-            1140,
-            0,
-            `600 11px ${montserratFamily}`,
-            "rgba(226, 240, 234, 0.54)"
-          );
-          drawMapLabel(
-            "COMUNA DE QUILACO",
-            1365,
-            1135,
-            0,
-            `600 11px ${montserratFamily}`,
-            "rgba(226, 240, 234, 0.54)"
-          );
+          if (etiquetasRef.current.length > 0) {
+            etiquetasRef.current
+              .filter((e) => e.activa)
+              .forEach((et) => {
+                const pos = projectGeoToCanvas(Number(et.lng), Number(et.lat));
+                let wz = getTerrainBaseZ(pos.x, pos.y);
+
+                if (et.tipo === "montana") {
+                  const cerroCercano = MOUNTAINS_3D.find(
+                    (m) => Math.hypot(m.x - pos.x, m.y - pos.y) < 130
+                  );
+                  wz = cerroCercano ? cerroCercano.h + 8 : 185;
+                }
+
+                const fontSpec =
+                  et.tamano === "lg"
+                    ? `800 17px ${montserratFamily}`
+                    : et.tamano === "sm"
+                    ? `600 10.5px ${montserratFamily}`
+                    : `600 12px ${montserratFamily}`;
+
+                const textoFinal =
+                  et.tipo === "montana" && !et.texto.startsWith("▲")
+                    ? `▲ ${et.texto}`
+                    : et.texto;
+
+                drawMapLabel(
+                  textoFinal,
+                  pos.x,
+                  pos.y,
+                  wz,
+                  fontSpec,
+                  et.color_hex || "rgba(255, 255, 255, 0.72)",
+                  false,
+                  Number(et.rotacion) || 0
+                );
+              });
+          } else {
+            drawMapLabel(
+              "EMBALSE ANGOSTURA",
+              1255,
+              825,
+              0,
+              `800 17px ${montserratFamily}`,
+              "rgba(255, 255, 255, 0.74)"
+            );
+            drawMapLabel(
+              "RÍO HUEQUECURA",
+              825,
+              595,
+              0,
+              `600 11.5px ${montserratFamily}`,
+              "rgba(224, 242, 254, 0.62)"
+            );
+            drawMapLabel(
+              "RÍO BIOBÍO",
+              1685,
+              595,
+              0,
+              `600 11.5px ${montserratFamily}`,
+              "rgba(224, 242, 254, 0.62)"
+            );
+            drawMapLabel(
+              "LONCOPANGUE",
+              1910,
+              398,
+              0,
+              `600 11px ${montserratFamily}`,
+              "rgba(226, 232, 240, 0.55)"
+            );
+            drawMapLabel(
+              "PENÍNSULA SAN SEBASTIÁN",
+              1215,
+              480,
+              24,
+              `600 11px ${montserratFamily}`,
+              "rgba(226, 240, 234, 0.58)"
+            );
+            drawMapLabel(
+              "COMUNA DE SANTA BÁRBARA",
+              650,
+              1140,
+              0,
+              `600 11px ${montserratFamily}`,
+              "rgba(226, 240, 234, 0.54)"
+            );
+            drawMapLabel(
+              "COMUNA DE QUILACO",
+              1365,
+              1135,
+              0,
+              `600 11px ${montserratFamily}`,
+              "rgba(226, 240, 234, 0.54)"
+            );
+          }
         }
 
         const waveSpots = [
@@ -1537,8 +1586,8 @@ const LienzoMapa3D = forwardRef<LienzoMapa3DHandle, LienzoMapa3DProps>(
               }
             }
 
-            // Etiqueta topográfica sin caja blanca sobre la cumbre
-            if (m.label && !modoReposo) {
+            // Fallback de etiquetas topográficas solo si la BD aún no trae etiquetas
+            if (m.label && !modoReposo && etiquetasRef.current.length === 0) {
               drawMapLabel(
                 `▲ ${m.label}`,
                 m.x,

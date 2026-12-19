@@ -4,15 +4,21 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import MiniMapaSelector from "@/components/admin/MiniMapaSelector";
+import MiniMapaEtiqueta from "@/components/admin/MiniMapaEtiqueta";
+import {
+  PORTADA_DEFAULT,
+  type ConfiguracionPortada,
+  type EtiquetaMapa,
+} from "@/types/mapaConfig";
 import {
   AlertTriangle,
   XCircle,
   Box,
   CheckCircle2,
-  Compass,
   ExternalLink,
   ImagePlus,
   Layers,
+  LayoutTemplate,
   Link2,
   Lock,
   LogOut,
@@ -25,6 +31,7 @@ import {
   Settings,
   Tag,
   Trash2,
+  Type,
   Volume2,
   X,
   Eye,
@@ -34,10 +41,8 @@ import {
 
 import {
   guardarCategorias,
-  guardarConfigMapa,
   guardarHitos,
   obtenerCategorias,
-  obtenerConfigMapa,
   obtenerHitos,
   subirArchivoServidor,
   restaurarTodoOriginal,
@@ -45,7 +50,6 @@ import {
   eliminarHitoDeBD,
   cargarHitosAngosturaDesdeAPI,
   type CategoriaItem,
-  type ConfigMapa,
   type HitoExtendido,
   type ImagenGaleria,
   cargarCategoriasDesdeAPI,
@@ -100,15 +104,19 @@ interface FormularioHitoState {
   audio_titulo: string;
 }
 
+const EMOJIS_SUGERIDOS = [
+  "📍", "🏛️", "⚡", "💧", "🌊", "🌉", "🏞️", "🌲", "🌳", "🌸",
+  "🏕️", "🏖️", "🛶", "🥾", "🔭", "🦅", "🐟", "🦋", "🔥", "⭐",
+  "🗺️", "🧭", "📸", "🎨", "🏺", "ℹ️", "⚠️", "♿", "🅿️", "🚻",
+];
+
 export default function AdminDashboardPage() {
   const [tabActiva, setTabActiva] = useState<TabAdmin>("hitos");
 
   const [hitos, setHitos] = useState<HitoExtendido[]>([]);
   const [categorias, setCategorias] = useState<CategoriaItem[]>([]);
-  const [configMapa, setConfigMapa] = useState<ConfigMapa>({
-    subtitulo: "Colbún S.A. • Destino Biobío",
-    tituloPrincipal: "Parque Angostura",
-  });
+  const [mostrarEmojis, setMostrarEmojis] = useState(false);
+  const [mostrarEmojisCat, setMostrarEmojisCat] = useState(false);
 
   const [autorizado, setAutorizado] = useState(false);
   const [verificandoSesion, setVerificandoSesion] = useState(true);
@@ -211,11 +219,34 @@ export default function AdminDashboardPage() {
   const [urlImagenInput, setUrlImagenInput] = useState("");
   const [errorForm, setErrorForm] = useState<string | null>(null);
 
-// Formulario Nueva / Editar Categoría
+  // Formulario Nueva / Editar Categoría
   const [nuevaCatNombre, setNuevaCatNombre] = useState("");
   const [nuevaCatColor, setNuevaCatColor] = useState("#FF8031");
   const [nuevaCatIcono, setNuevaCatIcono] = useState("✨");
   const [editandoCatId, setEditandoCatId] = useState<string | null>(null);
+
+  // Estado Portada Editable (PostgreSQL)
+  const [portada, setPortada] = useState<ConfiguracionPortada>(PORTADA_DEFAULT);
+  const [guardandoPortada, setGuardandoPortada] = useState(false);
+
+  // Estado Etiquetas del Mapa (PostgreSQL)
+  const [etiquetas, setEtiquetas] = useState<EtiquetaMapa[]>([]);
+  const [filtroTipoEtiqueta, setFiltroTipoEtiqueta] = useState<string>("todas");
+  const [editandoEtiquetaId, setEditandoEtiquetaId] = useState<number | null>(
+    null
+  );
+  const [guardandoEtiqueta, setGuardandoEtiqueta] = useState(false);
+  const [formEtiqueta, setFormEtiqueta] = useState({
+    texto: "",
+    tipo: "sector",
+    lat: "-37.7560",
+    lng: "-71.9750",
+    rotacion: 0,
+    color_hex: "#e2e8f0",
+    tamano: "md",
+    activa: true,
+    orden: 0,
+  });
 
   useEffect(() => {
     cargarHitosAngosturaDesdeAPI().then(() => {
@@ -224,6 +255,22 @@ export default function AdminDashboardPage() {
     cargarCategoriasDesdeAPI().then((cats) => {
       setCategorias(cats);
     });
+
+    fetch("/api/angostura/portada", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.titulo_principal) {
+          setPortada({ ...PORTADA_DEFAULT, ...data });
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/angostura/etiquetas", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setEtiquetas(data);
+      })
+      .catch(() => {});
   }, []);
 
   const [alerta, setAlerta] = useState<{
@@ -250,8 +297,12 @@ export default function AdminDashboardPage() {
 
   const metricas = useMemo(() => {
     const total = hitos.length;
-    const conModelo3D = hitos.filter((h) => Boolean(h.properties.modelo_3d)).length;
-    const conFotos = hitos.filter((h) => (h.properties.imagenes?.length || 0) > 0).length;
+    const conModelo3D = hitos.filter((h) =>
+      Boolean(h.properties.modelo_3d)
+    ).length;
+    const conFotos = hitos.filter(
+      (h) => (h.properties.imagenes?.length || 0) > 0
+    ).length;
     return { total, conModelo3D, conFotos, totalCategorias: categorias.length };
   }, [hitos, categorias]);
 
@@ -262,7 +313,8 @@ export default function AdminDashboardPage() {
         p.titulo.toLowerCase().includes(busqueda.toLowerCase()) ||
         p.id_hito.toLowerCase().includes(busqueda.toLowerCase()) ||
         p.descripcion_corta.toLowerCase().includes(busqueda.toLowerCase());
-      const coincideCat = filtroCategoria === "Todas" || p.categoria === filtroCategoria;
+      const coincideCat =
+        filtroCategoria === "Todas" || p.categoria === filtroCategoria;
       const coincideSec = filtroSector === "Todos" || p.sector === filtroSector;
       return coincideTexto && coincideCat && coincideSec;
     });
@@ -295,6 +347,7 @@ export default function AdminDashboardPage() {
       audio_titulo: "",
     });
     setModoEdicion(false);
+    setMostrarEmojis(false);
     setErrorForm(null);
     setModalAbierto(true);
   };
@@ -320,6 +373,7 @@ export default function AdminDashboardPage() {
       audio_titulo: p.audio_titulo || "",
     });
     setModoEdicion(true);
+    setMostrarEmojis(false);
     setErrorForm(null);
     setModalAbierto(true);
   };
@@ -335,7 +389,9 @@ export default function AdminDashboardPage() {
     });
   };
 
-  const handleSubirImagenes = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSubirImagenes = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     if (!form || !e.target.files) return;
     const archivos = Array.from(e.target.files);
     if (form.imagenes.length + archivos.length > 15) {
@@ -351,7 +407,10 @@ export default function AdminDashboardPage() {
       );
       const nuevas: ImagenGaleria[] = procesadas.map((url, idx) => ({
         url,
-        titulo: `Fotografía ${String(form.imagenes.length + idx + 1).padStart(2, "0")}`,
+        titulo: `Fotografía ${String(form.imagenes.length + idx + 1).padStart(
+          2,
+          "0"
+        )}`,
         descripcion: "",
       }));
       setForm({
@@ -401,7 +460,10 @@ export default function AdminDashboardPage() {
         ...form.imagenes,
         {
           url: urlLimpia,
-          titulo: `Fotografía ${String(form.imagenes.length + 1).padStart(2, "0")}`,
+          titulo: `Fotografía ${String(form.imagenes.length + 1).padStart(
+            2,
+            "0"
+          )}`,
           descripcion: "",
         },
       ],
@@ -438,11 +500,15 @@ export default function AdminDashboardPage() {
       mostrarNotificacion(
         "Audio de Lámina Cargado",
         "exito",
-        `El relato sonoro quedó asociado a la fotografía #${String(index + 1).padStart(2, "0")}.`
+        `El relato sonoro quedó asociado a la fotografía #${String(
+          index + 1
+        ).padStart(2, "0")}.`
       );
     } catch (err) {
       setErrorForm(
-        err instanceof Error ? err.message : "No se pudo subir el audio de la imagen."
+        err instanceof Error
+          ? err.message
+          : "No se pudo subir el audio de la imagen."
       );
     } finally {
       e.target.value = "";
@@ -474,7 +540,8 @@ export default function AdminDashboardPage() {
       setForm({
         ...form,
         audio_url: urlAudio,
-        audio_titulo: form.audio_titulo || archivo.name.replace(/\.[^/.]+$/, ""),
+        audio_titulo:
+          form.audio_titulo || archivo.name.replace(/\.[^/.]+$/, ""),
       });
       mostrarNotificacion(
         "Audioguía Principal Cargada",
@@ -483,7 +550,9 @@ export default function AdminDashboardPage() {
       );
     } catch (err) {
       setErrorForm(
-        err instanceof Error ? err.message : "No se pudo subir el archivo de audio."
+        err instanceof Error
+          ? err.message
+          : "No se pudo subir el archivo de audio."
       );
     } finally {
       setSubiendoAudio(false);
@@ -499,13 +568,21 @@ export default function AdminDashboardPage() {
     const lon = parseFloat(form.longitud);
     const lat = parseFloat(form.latitud);
 
-    if (!form.titulo.trim() || !form.descripcion_corta.trim() || !form.contenido_didactico.trim()) {
-      setErrorForm("Completa el título, la descripción corta y el contenido didáctico.");
+    if (
+      !form.titulo.trim() ||
+      !form.descripcion_corta.trim() ||
+      !form.contenido_didactico.trim()
+    ) {
+      setErrorForm(
+        "Completa el título, la descripción corta y el contenido didáctico."
+      );
       return;
     }
 
     if (Number.isNaN(lon) || Number.isNaN(lat)) {
-      setErrorForm("Las coordenadas deben ser números válidos (ej: -71.9720 y -37.7580).");
+      setErrorForm(
+        "Las coordenadas deben ser números válidos (ej: -71.9720 y -37.7580)."
+      );
       return;
     }
 
@@ -543,11 +620,19 @@ export default function AdminDashboardPage() {
     let listaActualizada: HitoExtendido[];
     if (modoEdicion) {
       listaActualizada = hitos.map((h) =>
-        h.properties.id_hito === nuevoFeature.properties.id_hito ? nuevoFeature : h
+        h.properties.id_hito === nuevoFeature.properties.id_hito
+          ? nuevoFeature
+          : h
       );
     } else {
-      if (hitos.some((h) => h.properties.id_hito === nuevoFeature.properties.id_hito)) {
-        setErrorForm(`Ya existe un hito con el ID "${nuevoFeature.properties.id_hito}".`);
+      if (
+        hitos.some(
+          (h) => h.properties.id_hito === nuevoFeature.properties.id_hito
+        )
+      ) {
+        setErrorForm(
+          `Ya existe un hito con el ID "${nuevoFeature.properties.id_hito}".`
+        );
         return;
       }
       listaActualizada = [...hitos, nuevoFeature];
@@ -556,6 +641,7 @@ export default function AdminDashboardPage() {
     setHitos(listaActualizada);
     guardarHitos(listaActualizada);
     sincronizarHitoConBD(nuevoFeature);
+    setMostrarEmojis(false);
     setModalAbierto(false);
 
     mostrarNotificacion(
@@ -574,7 +660,9 @@ export default function AdminDashboardPage() {
       textoConfirmar: "Sí, Eliminar Hito",
       peligroso: true,
       onConfirmar: () => {
-        const listaActualizada = hitos.filter((h) => h.properties.id_hito !== id);
+        const listaActualizada = hitos.filter(
+          (h) => h.properties.id_hito !== id
+        );
         setHitos(listaActualizada);
         guardarHitos(listaActualizada);
         eliminarHitoDeBD(id);
@@ -588,12 +676,13 @@ export default function AdminDashboardPage() {
     });
   };
 
- // --- ACCIONES CATEGORÍAS ---
+  // --- ACCIONES CATEGORÍAS ---
   const iniciarEdicionCategoria = (cat: CategoriaItem) => {
     setEditandoCatId(cat.id);
     setNuevaCatNombre(cat.nombre);
     setNuevaCatColor(cat.color_hex);
     setNuevaCatIcono(cat.icono);
+    setMostrarEmojisCat(false);
   };
 
   const cancelarEdicionCategoria = () => {
@@ -601,9 +690,10 @@ export default function AdminDashboardPage() {
     setNuevaCatNombre("");
     setNuevaCatColor("#FF8031");
     setNuevaCatIcono("✨");
+    setMostrarEmojisCat(false);
   };
 
-const handleGuardarCategoria = (e: React.FormEvent) => {
+  const handleGuardarCategoria = (e: React.FormEvent) => {
     e.preventDefault();
     const nombreLimpio = nuevaCatNombre.trim();
     if (!nombreLimpio) return;
@@ -638,7 +728,6 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
       guardarCategorias(actualizadas);
       sincronizarCategoriaConBD(editada);
 
-      // Actualiza también los hitos que usaban la categoría anterior
       if (catAnterior) {
         const hitosActualizados = hitos.map((h) =>
           h.properties.categoria === catAnterior.nombre
@@ -684,7 +773,7 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
       `La categoría "${nombreLimpio}" ya está disponible para clasificar hitos.`
     );
   };
-  
+
   const handleEliminarCategoria = (cat: CategoriaItem) => {
     if (categorias.length <= 1) {
       mostrarNotificacion(
@@ -694,7 +783,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
       );
       return;
     }
-    const enUso = hitos.filter((h) => h.properties.categoria === cat.nombre).length;
+    const enUso = hitos.filter(
+      (h) => h.properties.categoria === cat.nombre
+    ).length;
     if (enUso > 0) {
       mostrarNotificacion(
         "Categoría en Uso",
@@ -727,15 +818,235 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
     });
   };
 
-  // --- ACCIONES CONFIGURACIÓN ---
-  const handleGuardarConfiguracion = (e: React.FormEvent) => {
+  const obtenerHeadersAuth = (): HeadersInit => {
+    const token =
+      typeof window !== "undefined"
+        ? window.sessionStorage.getItem("angostura_jwt")
+        : null;
+    return {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  };
+
+  // --- ACCIONES IDENTIDAD Y PORTADA (UNIFICADA EN POSTGRESQL) ---
+  const handleGuardarPortada = async (e: React.FormEvent) => {
     e.preventDefault();
-    guardarConfigMapa(configMapa);
-    mostrarNotificacion(
-      "Identidad del Mapa Actualizada",
-      "exito",
-      "El título y subtítulo institucional de Parque Angostura fueron guardados."
-    );
+    setGuardandoPortada(true);
+    try {
+      const res = await fetch("/api/angostura/portada", {
+        method: "PUT",
+        headers: obtenerHeadersAuth(),
+        body: JSON.stringify(portada),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 401) {
+        mostrarNotificacion(
+          "Sesión Expirada",
+          "error",
+          "Cierra sesión y vuelve a ingresar para guardar cambios en la base de datos."
+        );
+        return;
+      }
+
+      if (!res.ok) {
+        mostrarNotificacion(
+          "Error al Guardar Portada",
+          "error",
+          data.error || "No se pudo actualizar la configuración de portada."
+        );
+        return;
+      }
+
+      if (data.portada) {
+        setPortada({ ...PORTADA_DEFAULT, ...data.portada });
+      }
+      mostrarNotificacion(
+        "Identidad y Portada Actualizadas",
+        "exito",
+        "Los nuevos textos se reflejarán automáticamente en el Mapa 3D."
+      );
+    } catch {
+      mostrarNotificacion(
+        "Error de Conexión",
+        "error",
+        "No se pudo conectar con el servidor para guardar la portada."
+      );
+    } finally {
+      setGuardandoPortada(false);
+    }
+  };
+
+  // --- ACCIONES ETIQUETAS DEL MAPA ---
+  const etiquetasFiltradas = useMemo(() => {
+    if (filtroTipoEtiqueta === "todas") return etiquetas;
+    return etiquetas.filter((et) => et.tipo === filtroTipoEtiqueta);
+  }, [etiquetas, filtroTipoEtiqueta]);
+
+  const iniciarEdicionEtiqueta = (et: EtiquetaMapa) => {
+    setEditandoEtiquetaId(et.id_etiqueta);
+    setFormEtiqueta({
+      texto: et.texto,
+      tipo: et.tipo || "otro",
+      lat: String(et.lat),
+      lng: String(et.lng),
+      rotacion: Number(et.rotacion) || 0,
+      color_hex: et.color_hex || "#e2e8f0",
+      tamano: et.tamano || "md",
+      activa: et.activa !== false,
+      orden: Number(et.orden) || 0,
+    });
+  };
+
+  const cancelarEdicionEtiqueta = () => {
+    setEditandoEtiquetaId(null);
+    setFormEtiqueta({
+      texto: "",
+      tipo: "sector",
+      lat: "-37.7560",
+      lng: "-71.9750",
+      rotacion: 0,
+      color_hex: "#e2e8f0",
+      tamano: "md",
+      activa: true,
+      orden: etiquetas.length + 1,
+    });
+  };
+
+  const handleGuardarEtiqueta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const textoLimpio = formEtiqueta.texto.trim();
+    if (!textoLimpio) return;
+
+    setGuardandoEtiqueta(true);
+    try {
+      const res = await fetch("/api/angostura/etiquetas", {
+        method: "POST",
+        headers: obtenerHeadersAuth(),
+        body: JSON.stringify({
+          ...(editandoEtiquetaId ? { id_etiqueta: editandoEtiquetaId } : {}),
+          texto: textoLimpio,
+          tipo: formEtiqueta.tipo,
+          lat: parseFloat(formEtiqueta.lat),
+          lng: parseFloat(formEtiqueta.lng),
+          rotacion: Number(formEtiqueta.rotacion) || 0,
+          color_hex: formEtiqueta.color_hex,
+          tamano: formEtiqueta.tamano,
+          activa: formEtiqueta.activa,
+          orden: Number(formEtiqueta.orden) || 0,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 401) {
+        mostrarNotificacion(
+          "Sesión Expirada",
+          "error",
+          "Cierra sesión y vuelve a ingresar para guardar etiquetas."
+        );
+        return;
+      }
+
+      if (!res.ok || !data.etiqueta) {
+        mostrarNotificacion(
+          "Error al Guardar Etiqueta",
+          "error",
+          data.error || "No se pudo guardar la etiqueta en PostgreSQL."
+        );
+        return;
+      }
+
+      const guardada: EtiquetaMapa = data.etiqueta;
+      if (editandoEtiquetaId) {
+        setEtiquetas((prev) =>
+          prev.map((item) =>
+            item.id_etiqueta === guardada.id_etiqueta ? guardada : item
+          )
+        );
+      } else {
+        setEtiquetas((prev) => [...prev, guardada]);
+      }
+
+      cancelarEdicionEtiqueta();
+      mostrarNotificacion(
+        editandoEtiquetaId ? "Etiqueta Actualizada" : "Etiqueta Creada",
+        "exito",
+        `"${guardada.texto}" ya está sincronizada con el Mapa 3D.`
+      );
+    } catch {
+      mostrarNotificacion(
+        "Error de Conexión",
+        "error",
+        "No se pudo guardar la etiqueta en el servidor."
+      );
+    } finally {
+      setGuardandoEtiqueta(false);
+    }
+  };
+
+  const handleToggleActivaEtiqueta = async (et: EtiquetaMapa) => {
+    try {
+      const res = await fetch("/api/angostura/etiquetas", {
+        method: "POST",
+        headers: obtenerHeadersAuth(),
+        body: JSON.stringify({
+          ...et,
+          activa: !et.activa,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.etiqueta) {
+        setEtiquetas((prev) =>
+          prev.map((item) =>
+            item.id_etiqueta === et.id_etiqueta ? data.etiqueta : item
+          )
+        );
+        if (editandoEtiquetaId === et.id_etiqueta) {
+          setFormEtiqueta((prev) => ({
+            ...prev,
+            activa: data.etiqueta.activa,
+          }));
+        }
+      }
+    } catch {
+      // Mantiene estado actual
+    }
+  };
+
+  const handleEliminarEtiqueta = (et: EtiquetaMapa) => {
+    setConfirmacion({
+      titulo: "¿Eliminar Etiqueta del Mapa?",
+      mensaje: `Se eliminará "${et.texto}" de forma permanente del mapa 3D.`,
+      textoConfirmar: "Sí, Eliminar",
+      peligroso: true,
+      onConfirmar: async () => {
+        try {
+          const res = await fetch(
+            `/api/angostura/etiquetas?id=${et.id_etiqueta}`,
+            {
+              method: "DELETE",
+              headers: obtenerHeadersAuth(),
+            }
+          );
+          if (res.ok) {
+            setEtiquetas((prev) =>
+              prev.filter((item) => item.id_etiqueta !== et.id_etiqueta)
+            );
+            if (editandoEtiquetaId === et.id_etiqueta) {
+              cancelarEdicionEtiqueta();
+            }
+            mostrarNotificacion(
+              "Etiqueta Eliminada",
+              "advertencia",
+              `Se quitó "${et.texto}" del mapa.`
+            );
+          }
+        } finally {
+          setConfirmacion(null);
+        }
+      },
+    });
   };
 
   const handleRestaurarTodo = () => {
@@ -749,7 +1060,6 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
         restaurarTodoOriginal();
         setHitos(obtenerHitos());
         setCategorias(obtenerCategorias());
-        setConfigMapa(obtenerConfigMapa());
         setConfirmacion(null);
         mostrarNotificacion(
           "Base Territorial Restaurada",
@@ -788,7 +1098,8 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               Backoffice Territorial
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Inicia sesión con tu cuenta autorizada para gestionar hitos y contenidos.
+              Inicia sesión con tu cuenta autorizada para gestionar hitos y
+              contenidos.
             </p>
           </div>
 
@@ -829,7 +1140,11 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                 className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-[#00B2E6]"
                 tabIndex={-1}
               >
-                {mostrarPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {mostrarPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
               </button>
             </div>
           </div>
@@ -871,7 +1186,7 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               Colbún S.A. • Panel de Administración Territorial
             </p>
             <h1 className="font-serif text-xl font-bold text-[#1e3a5f] md:text-2xl">
-              Backoffice — {configMapa.tituloPrincipal}
+              Backoffice — Parque Angostura
             </h1>
           </div>
 
@@ -888,7 +1203,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
             {usuarioActivo?.correo && (
               <div className="hidden items-center gap-2 rounded-lg border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-1.5 text-xs sm:flex">
                 <span className="h-2 w-2 rounded-full bg-[#8ABB2F]" />
-                <span className="font-medium text-slate-600">{usuarioActivo.correo}</span>
+                <span className="font-medium text-slate-600">
+                  {usuarioActivo.correo}
+                </span>
                 <span className="rounded bg-[#00B2E6]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#009BC9]">
                   {usuarioActivo.rol}
                 </span>
@@ -1112,7 +1429,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               </span>
               <MapPin className="h-5 w-5 text-[#00B2E6]" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.total}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">
+              {metricas.total}
+            </p>
           </div>
 
           <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-5 shadow-sm">
@@ -1122,7 +1441,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               </span>
               <ImagePlus className="h-5 w-5 text-[#8ABB2F]" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.conFotos}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">
+              {metricas.conFotos}
+            </p>
           </div>
 
           <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-5 shadow-sm">
@@ -1132,7 +1453,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               </span>
               <Box className="h-5 w-5 text-[#00B2E6]" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.conModelo3D}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">
+              {metricas.conModelo3D}
+            </p>
           </div>
 
           <div className="rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-5 shadow-sm">
@@ -1142,7 +1465,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               </span>
               <Layers className="h-5 w-5 text-amber-500" />
             </div>
-            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">{metricas.totalCategorias}</p>
+            <p className="mt-2 font-serif text-3xl font-bold text-[#1e3a5f]">
+              {metricas.totalCategorias}
+            </p>
           </div>
         </section>
 
@@ -1215,7 +1540,10 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                       const p = feature.properties;
                       const cantFotos = p.imagenes?.length || 0;
                       return (
-                        <tr key={p.id_hito} className="transition hover:bg-[#DFE8F1]/70">
+                        <tr
+                          key={p.id_hito}
+                          className="transition hover:bg-[#DFE8F1]/70"
+                        >
                           <td className="px-4 py-3.5 font-mono text-xs text-slate-500">
                             {p.id_hito}
                           </td>
@@ -1231,7 +1559,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                                 {p.icono}
                               </span>
                               <div>
-                                <p className="font-semibold text-[#1e3a5f]">{p.titulo}</p>
+                                <p className="font-semibold text-[#1e3a5f]">
+                                  {p.titulo}
+                                </p>
                                 <p className="line-clamp-1 text-xs text-slate-500">
                                   {p.descripcion_corta}
                                 </p>
@@ -1258,7 +1588,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                                 {cantFotos} foto(s)
                               </span>
                             ) : (
-                              <span className="text-xs text-slate-400">Por defecto</span>
+                              <span className="text-xs text-slate-400">
+                                Por defecto
+                              </span>
                             )}
                           </td>
                           <td className="px-4 py-3.5">
@@ -1273,7 +1605,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleEliminarHito(p.id_hito, p.titulo)}
+                                onClick={() =>
+                                  handleEliminarHito(p.id_hito, p.titulo)
+                                }
                                 className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-500 transition hover:bg-rose-100"
                               >
                                 <Trash2 className="h-4 w-4" />
@@ -1336,21 +1670,53 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                       onChange={(e) => setNuevaCatColor(e.target.value)}
                       className="h-10 w-14 cursor-pointer rounded-lg border border-[#3662B2]/20 bg-white p-0.5"
                     />
-                    <span className="font-mono text-xs text-slate-500">{nuevaCatColor}</span>
+                    <span className="font-mono text-xs text-slate-500">
+                      {nuevaCatColor}
+                    </span>
                   </div>
                 </div>
 
-                <div>
+                <div className="relative">
                   <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
                     Ícono por defecto
                   </label>
-                  <input
-                    type="text"
-                    value={nuevaCatIcono}
-                    onChange={(e) => setNuevaCatIcono(e.target.value)}
-                    maxLength={4}
-                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-center text-lg text-[#1e3a5f] focus:border-[#00B2E6] focus:outline-none"
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={nuevaCatIcono}
+                      onChange={(e) => setNuevaCatIcono(e.target.value)}
+                      maxLength={4}
+                      className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-2 py-2 text-center text-lg text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMostrarEmojisCat((prev) => !prev)}
+                      className="cursor-pointer rounded-xl border border-[#3662B2]/20 bg-white px-2.5 text-sm text-[#1e3a5f] transition hover:border-[#00B2E6]"
+                      title="Elegir emoji"
+                    >
+                      ▾
+                    </button>
+                  </div>
+
+                  {mostrarEmojisCat && (
+                    <div className="absolute right-0 z-50 mt-2 w-60 rounded-2xl border border-[#3662B2]/25 bg-white p-2.5 shadow-xl">
+                      <div className="grid grid-cols-6 gap-1">
+                        {EMOJIS_SUGERIDOS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              setNuevaCatIcono(emoji);
+                              setMostrarEmojisCat(false);
+                            }}
+                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-lg transition hover:bg-[#DFE8F1]"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1402,9 +1768,12 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                           {cat.icono}
                         </span>
                         <div>
-                          <p className="font-bold text-[#1e3a5f]">{cat.nombre}</p>
+                          <p className="font-bold text-[#1e3a5f]">
+                            {cat.nombre}
+                          </p>
                           <p className="text-xs text-slate-500">
-                            {cantidadHitos} hito(s) asociados • Color {cat.color_hex}
+                            {cantidadHitos} hito(s) asociados • Color{" "}
+                            {cat.color_hex}
                           </p>
                         </div>
                       </div>
@@ -1437,50 +1806,495 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
 
         {/* PESTAÑA 3: AJUSTES GENERALES DEL MAPA */}
         {tabActiva === "ajustes" && (
-          <form
-            onSubmit={handleGuardarConfiguracion}
-            className="max-w-2xl space-y-5 rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-6 shadow-sm"
-          >
-            <div className="flex items-center gap-2 border-b border-[#3662B2]/25 pb-3">
-              <Compass className="h-5 w-5 text-[#00B2E6]" />
-              <h2 className="font-serif text-lg font-bold text-[#1e3a5f]">
-                Identidad y Textos del Mapa Interactivo
-              </h2>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
-                Subtítulo Institucional (Cintillo superior)
-              </label>
-              <input
-                type="text"
-                value={configMapa.subtitulo}
-                onChange={(e) => setConfigMapa({ ...configMapa, subtitulo: e.target.value })}
-                className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
-                Título Principal del Mapa
-              </label>
-              <input
-                type="text"
-                value={configMapa.tituloPrincipal}
-                onChange={(e) =>
-                  setConfigMapa({ ...configMapa, tituloPrincipal: e.target.value })
-                }
-                className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="cursor-pointer rounded-xl bg-[#00B2E6] px-6 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-[#009BC9]"
+          <div className="space-y-6">
+            {/* Tarjeta única unificada: Identidad y Textos de la Portada (PostgreSQL) */}
+            <form
+              onSubmit={handleGuardarPortada}
+              className="space-y-4 rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-6 shadow-sm"
             >
-              Guardar Ajustes del Mapa
-            </button>
-          </form>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3662B2]/25 pb-3">
+                <div className="flex items-center gap-2">
+                  <LayoutTemplate className="h-5 w-5 text-[#00B2E6]" />
+                  <div>
+                    <h2 className="font-serif text-lg font-bold text-[#1e3a5f]">
+                      Identidad y Textos de la Portada del Mapa 3D
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Se guarda en PostgreSQL y actualiza la píldora superior y
+                      la portada pública del mapa.
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-[#00B2E6]/10 px-3 py-1 text-[11px] font-bold text-[#009BC9]">
+                  Contador automático: {hitos.length} hitos
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Subtítulo Institucional / Píldora Superior (cintillo blanco)
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.badge_superior}
+                    onChange={(e) =>
+                      setPortada({
+                        ...portada,
+                        badge_superior: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Etiqueta sobre el Título
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.eyebrow}
+                    onChange={(e) =>
+                      setPortada({ ...portada, eyebrow: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Título Principal
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.titulo_principal}
+                    onChange={(e) =>
+                      setPortada({
+                        ...portada,
+                        titulo_principal: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm font-bold text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Subtítulo Monumental
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.subtitulo}
+                    onChange={(e) =>
+                      setPortada({ ...portada, subtitulo: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Chip Izquierdo
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.chip_izquierdo}
+                    onChange={(e) =>
+                      setPortada({
+                        ...portada,
+                        chip_izquierdo: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Chip Central (Sufijo tras el número {hitos.length})
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.chip_central_sufijo}
+                    onChange={(e) =>
+                      setPortada({
+                        ...portada,
+                        chip_central_sufijo: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Chip Derecho
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.chip_derecho}
+                    onChange={(e) =>
+                      setPortada({ ...portada, chip_derecho: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Texto Botón Principal
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.texto_boton}
+                    onChange={(e) =>
+                      setPortada({ ...portada, texto_boton: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Texto Bajo el Botón
+                  </label>
+                  <input
+                    type="text"
+                    value={portada.texto_ayuda_boton}
+                    onChange={(e) =>
+                      setPortada({
+                        ...portada,
+                        texto_ayuda_boton: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="submit"
+                  disabled={guardandoPortada}
+                  className="cursor-pointer rounded-xl bg-[#00B2E6] px-6 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-[#009BC9] disabled:opacity-60"
+                >
+                  {guardandoPortada
+                    ? "Guardando Cambios..."
+                    : "Guardar Identidad y Portada"}
+                </button>
+              </div>
+            </form>
+
+            {/* Fila Inferior: Editor de Etiquetas del Mapa + Minimapa */}
+            <section className="space-y-5 rounded-2xl border border-[#3662B2]/25 bg-[#EEF3F8] p-6 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#3662B2]/25 pb-3">
+                <div className="flex items-center gap-2">
+                  <Type className="h-5 w-5 text-[#00B2E6]" />
+                  <div>
+                    <h2 className="font-serif text-lg font-bold text-[#1e3a5f]">
+                      Etiquetas del Mapa (Ríos, Cerros, Comunas y Sectores)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Edita, oculta o crea nuevos nombres sobre el mapa 3D y
+                      ubícalos arrastrando en el minimapa.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: "todas", label: `Todas (${etiquetas.length})` },
+                    { id: "montana", label: "Montañas" },
+                    { id: "rio", label: "Ríos" },
+                    { id: "comuna", label: "Comunas" },
+                    { id: "sector", label: "Sectores" },
+                    { id: "otro", label: "Otros" },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFiltroTipoEtiqueta(f.id)}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-bold transition ${
+                        filtroTipoEtiqueta === f.id
+                          ? "bg-[#00B2E6] text-white"
+                          : "bg-[#DFE8F1] text-slate-600 hover:text-[#1e3a5f]"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* Listado de etiquetas */}
+                <div className="max-h-[580px] space-y-2.5 overflow-y-auto pr-1 lg:col-span-5">
+                  {etiquetasFiltradas.map((et) => {
+                    const estaEditando = editandoEtiquetaId === et.id_etiqueta;
+                    return (
+                      <div
+                        key={et.id_etiqueta}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition ${
+                          estaEditando
+                            ? "border-[#00B2E6] bg-[#00B2E6]/10"
+                            : et.activa
+                            ? "border-[#3662B2]/20 bg-[#DFE8F1]"
+                            : "border-slate-300 bg-slate-200/70 opacity-65"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-3 w-3 shrink-0 rounded-full border border-slate-500/40"
+                              style={{ backgroundColor: et.color_hex }}
+                            />
+                            <p className="truncate text-sm font-bold text-[#1e3a5f]">
+                              {et.texto}
+                            </p>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {et.tipo} • tam: {et.tamano} • rot: {et.rotacion}°
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleActivaEtiqueta(et)}
+                            className="cursor-pointer rounded-lg border border-[#3662B2]/20 bg-white p-1.5 text-slate-600 transition hover:border-[#00B2E6] hover:text-[#00B2E6]"
+                            title={
+                              et.activa
+                                ? "Ocultar en el mapa"
+                                : "Mostrar en el mapa"
+                            }
+                          >
+                            {et.activa ? (
+                              <Eye className="h-3.5 w-3.5" />
+                            ) : (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => iniciarEdicionEtiqueta(et)}
+                            className="cursor-pointer rounded-lg border border-[#3662B2]/20 bg-white p-1.5 text-[#1e3a5f] transition hover:border-[#00B2E6] hover:text-[#00B2E6]"
+                            title="Editar etiqueta"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarEtiqueta(et)}
+                            className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-500 transition hover:bg-rose-100"
+                            title="Eliminar etiqueta"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {etiquetasFiltradas.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-[#3662B2]/25 bg-white/70 py-8 text-center text-xs text-slate-500">
+                      No hay etiquetas en este filtro.
+                    </div>
+                  )}
+                </div>
+
+                {/* Formulario + Minimapa de posicionamiento */}
+                <form
+                  onSubmit={handleGuardarEtiqueta}
+                  className="space-y-4 rounded-xl border border-[#3662B2]/20 bg-white/80 p-5 lg:col-span-7"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-serif text-base font-bold text-[#1e3a5f]">
+                      {editandoEtiquetaId
+                        ? "Editando Etiqueta Seleccionada"
+                        : "Crear Nueva Etiqueta en el Mapa"}
+                    </h3>
+                    {editandoEtiquetaId && (
+                      <button
+                        type="button"
+                        onClick={cancelarEdicionEtiqueta}
+                        className="cursor-pointer text-xs font-semibold text-slate-500 hover:text-[#00B2E6]"
+                      >
+                        + Nueva etiqueta
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                        Texto Visible *
+                      </label>
+                      <input
+                        type="text"
+                        value={formEtiqueta.texto}
+                        onChange={(e) =>
+                          setFormEtiqueta({
+                            ...formEtiqueta,
+                            texto: e.target.value,
+                          })
+                        }
+                        placeholder="Ej: RÍO BIOBÍO, CERRO VAQUECHA..."
+                        className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                        Tipo
+                      </label>
+                      <select
+                        value={formEtiqueta.tipo}
+                        onChange={(e) =>
+                          setFormEtiqueta({
+                            ...formEtiqueta,
+                            tipo: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
+                      >
+                        <option value="montana">Montaña / Cerro</option>
+                        <option value="rio">Río / Embalse</option>
+                        <option value="comuna">Comuna</option>
+                        <option value="sector">Sector</option>
+                        <option value="camino">Camino / Ruta</option>
+                        <option value="otro">Otro</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                        Tamaño
+                      </label>
+                      <select
+                        value={formEtiqueta.tamano}
+                        onChange={(e) =>
+                          setFormEtiqueta({
+                            ...formEtiqueta,
+                            tamano: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
+                      >
+                        <option value="sm">Pequeño</option>
+                        <option value="md">Mediano</option>
+                        <option value="lg">Grande</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                        Color Texto
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={formEtiqueta.color_hex}
+                          onChange={(e) =>
+                            setFormEtiqueta({
+                              ...formEtiqueta,
+                              color_hex: e.target.value,
+                            })
+                          }
+                          className="h-9 w-12 cursor-pointer rounded-lg border border-[#3662B2]/20 bg-white p-0.5"
+                        />
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {formEtiqueta.color_hex}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="mb-1 flex items-center justify-between text-xs font-semibold text-[#1e3a5f]">
+                        <span>Rotación</span>
+                        <span className="font-mono text-[#009BC9]">
+                          {formEtiqueta.rotacion}°
+                        </span>
+                      </label>
+                      <input
+                        type="range"
+                        min={-90}
+                        max={90}
+                        step={5}
+                        value={formEtiqueta.rotacion}
+                        onChange={(e) =>
+                          setFormEtiqueta({
+                            ...formEtiqueta,
+                            rotacion: Number(e.target.value),
+                          })
+                        }
+                        className="mt-2 w-full accent-[#00B2E6]"
+                      />
+                    </div>
+                  </div>
+
+                  <MiniMapaEtiqueta
+                    lat={formEtiqueta.lat}
+                    lng={formEtiqueta.lng}
+                    texto={formEtiqueta.texto}
+                    tipo={formEtiqueta.tipo}
+                    rotacion={formEtiqueta.rotacion}
+                    colorHex={formEtiqueta.color_hex}
+                    tamano={formEtiqueta.tamano}
+                    activa={formEtiqueta.activa}
+                    etiquetasExistentes={etiquetas}
+                    idEtiquetaActual={editandoEtiquetaId}
+                    onChangeCoordenadas={(lat, lng) =>
+                      setFormEtiqueta((prev) => ({ ...prev, lat, lng }))
+                    }
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#1e3a5f]">
+                      <input
+                        type="checkbox"
+                        checked={formEtiqueta.activa}
+                        onChange={(e) =>
+                          setFormEtiqueta({
+                            ...formEtiqueta,
+                            activa: e.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 accent-[#00B2E6]"
+                      />
+                      Visible en el Mapa 3D
+                    </label>
+
+                    <div className="flex gap-2">
+                      {editandoEtiquetaId && (
+                        <button
+                          type="button"
+                          onClick={cancelarEdicionEtiqueta}
+                          className="cursor-pointer rounded-xl border border-[#3662B2]/25 bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-[#DFE8F1]"
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={guardandoEtiqueta}
+                        className="cursor-pointer rounded-xl bg-[#00B2E6] px-5 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-md transition hover:bg-[#009BC9] disabled:opacity-60"
+                      >
+                        {guardandoEtiqueta
+                          ? "Guardando..."
+                          : editandoEtiquetaId
+                          ? "Guardar Cambios"
+                          : "+ Agregar Etiqueta"}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </section>
+          </div>
         )}
       </main>
 
@@ -1491,7 +2305,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
             <div className="flex items-center justify-between border-b border-[#3662B2]/25 pb-4">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#00B2E6]">
-                  {modoEdicion ? "Edición de Hito y Galería" : "Alta de Nuevo Punto Territorial"}
+                  {modoEdicion
+                    ? "Edición de Hito y Galería"
+                    : "Alta de Nuevo Punto Territorial"}
                 </p>
                 <h2 className="font-serif text-xl font-bold text-[#1e3a5f]">
                   {modoEdicion ? form.titulo : "Crear Hito en el Mapa"}
@@ -1499,7 +2315,10 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               </div>
               <button
                 type="button"
-                onClick={() => setModalAbierto(false)}
+                onClick={() => {
+                  setMostrarEmojis(false);
+                  setModalAbierto(false);
+                }}
                 className="cursor-pointer rounded-lg border border-[#3662B2]/20 p-1.5 text-slate-500 hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
               >
                 <X className="h-5 w-5" />
@@ -1515,18 +2334,24 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">ID Hito</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    ID Hito
+                  </label>
                   <input
                     type="text"
                     value={form.id_hito}
                     disabled={modoEdicion}
-                    onChange={(e) => setForm({ ...form, id_hito: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, id_hito: e.target.value })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] disabled:opacity-60"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Categoría</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Categoría
+                  </label>
                   <select
                     value={form.categoria}
                     onChange={(e) => handleCategoriaHitoChange(e.target.value)}
@@ -1541,15 +2366,24 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Sector</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Sector
+                  </label>
                   <select
                     value={form.sector}
-                    onChange={(e) => setForm({ ...form, sector: e.target.value as SectorHito })}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        sector: e.target.value as SectorHito,
+                      })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
                   >
                     <option value="Santa Bárbara">Santa Bárbara</option>
                     <option value="Quilaco">Quilaco</option>
-                    <option value="Confluencia Biobío">Confluencia Biobío</option>
+                    <option value="Confluencia Biobío">
+                      Confluencia Biobío
+                    </option>
                   </select>
                 </div>
               </div>
@@ -1562,21 +2396,57 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                   <input
                     type="text"
                     value={form.titulo}
-                    onChange={(e) => setForm({ ...form, titulo: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, titulo: e.target.value })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
                     required
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Ícono</label>
-                  <input
-                    type="text"
-                    value={form.icono}
-                    onChange={(e) => setForm({ ...form, icono: e.target.value })}
-                    className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-center text-lg text-[#1e3a5f]"
-                    maxLength={4}
-                  />
+                <div className="relative">
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Ícono
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={form.icono}
+                      onChange={(e) =>
+                        setForm({ ...form, icono: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-2 py-2 text-center text-lg text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
+                      maxLength={4}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMostrarEmojis((prev) => !prev)}
+                      className="cursor-pointer rounded-xl border border-[#3662B2]/20 bg-white px-2.5 text-sm text-[#1e3a5f] transition hover:border-[#00B2E6]"
+                      title="Elegir emoji"
+                    >
+                      ▾
+                    </button>
+                  </div>
+
+                  {mostrarEmojis && (
+                    <div className="absolute right-0 z-50 mt-2 w-60 rounded-2xl border border-[#3662B2]/25 bg-white p-2.5 shadow-xl">
+                      <div className="grid grid-cols-6 gap-1">
+                        {EMOJIS_SUGERIDOS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              setForm({ ...form, icono: emoji });
+                              setMostrarEmojis(false);
+                            }}
+                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-lg transition hover:bg-[#DFE8F1]"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1588,7 +2458,8 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                       Galería Multimedia del Hito ({form.imagenes.length} / 15)
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      Combina fotos subidas desde tu PC y enlaces directos de internet (URL).
+                      Combina fotos subidas desde tu PC y enlaces directos de
+                      internet (URL).
                     </p>
                   </div>
 
@@ -1639,15 +2510,24 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                   <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
                     {form.imagenes.map((imgItem, idx) => {
                       const urlSegura =
-                        typeof imgItem === "string" ? imgItem : imgItem?.url || "";
+                        typeof imgItem === "string"
+                          ? imgItem
+                          : imgItem?.url || "";
                       const tituloSeguro =
-                        typeof imgItem === "string" ? "" : imgItem?.titulo || "";
+                        typeof imgItem === "string"
+                          ? ""
+                          : imgItem?.titulo || "";
                       const descSegura =
-                        typeof imgItem === "string" ? "" : imgItem?.descripcion || "";
+                        typeof imgItem === "string"
+                          ? ""
+                          : imgItem?.descripcion || "";
                       const audioImgSeguro =
-                        typeof imgItem === "string" ? "" : imgItem?.audio_url || "";
+                        typeof imgItem === "string"
+                          ? ""
+                          : imgItem?.audio_url || "";
                       const esLink =
-                        urlSegura.startsWith("http") || urlSegura.startsWith("/");
+                        urlSegura.startsWith("http") ||
+                        urlSegura.startsWith("/");
 
                       return (
                         <div
@@ -1662,7 +2542,8 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                               className="h-full w-full object-cover"
                             />
                             <span className="absolute bottom-1 left-1 rounded bg-[#E8EFF6]/95 px-1.5 py-0.5 text-[9px] font-bold text-[#1e3a5f] shadow-sm">
-                              #{String(idx + 1).padStart(2, "0")} • {esLink ? "URL" : "PC"}
+                              #{String(idx + 1).padStart(2, "0")} •{" "}
+                              {esLink ? "URL" : "PC"}
                             </span>
                             <button
                               type="button"
@@ -1679,7 +2560,11 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                               type="text"
                               value={tituloSeguro}
                               onChange={(e) =>
-                                actualizarMetaImagen(idx, "titulo", e.target.value)
+                                actualizarMetaImagen(
+                                  idx,
+                                  "titulo",
+                                  e.target.value
+                                )
                               }
                               placeholder={`Título de la imagen #${idx + 1}`}
                               className="w-full rounded border border-[#3662B2]/20 bg-[#DFE8F1] px-2.5 py-1 text-xs font-semibold text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
@@ -1688,7 +2573,11 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                               rows={2}
                               value={descSegura}
                               onChange={(e) =>
-                                actualizarMetaImagen(idx, "descripcion", e.target.value)
+                                actualizarMetaImagen(
+                                  idx,
+                                  "descripcion",
+                                  e.target.value
+                                )
                               }
                               placeholder="Escribe aquí la descripción específica de esta fotografía..."
                               className="w-full rounded border border-[#3662B2]/20 bg-[#DFE8F1] px-2.5 py-1 text-xs text-slate-600 placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
@@ -1697,11 +2586,15 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#00B2E6]/40 bg-[#00B2E6]/10 px-2.5 py-1 text-[11px] font-semibold text-[#009BC9] transition hover:bg-[#00B2E6] hover:text-white">
                                 <Volume2 className="h-3 w-3" />
-                                {audioImgSeguro ? "Cambiar MP3" : "Audio de foto"}
+                                {audioImgSeguro
+                                  ? "Cambiar MP3"
+                                  : "Audio de foto"}
                                 <input
                                   type="file"
                                   accept="audio/*"
-                                  onChange={(e) => handleSubirAudioImagen(idx, e)}
+                                  onChange={(e) =>
+                                    handleSubirAudioImagen(idx, e)
+                                  }
                                   className="hidden"
                                 />
                               </label>
@@ -1709,7 +2602,11 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                                 type="text"
                                 value={audioImgSeguro}
                                 onChange={(e) =>
-                                  actualizarMetaImagen(idx, "audio_url", e.target.value)
+                                  actualizarMetaImagen(
+                                    idx,
+                                    "audio_url",
+                                    e.target.value
+                                  )
                                 }
                                 placeholder="O URL de audio para esta foto..."
                                 className="min-w-[140px] flex-1 rounded border border-[#3662B2]/20 bg-[#DFE8F1] px-2 py-1 text-[11px] text-slate-600 placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
@@ -1733,19 +2630,22 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                   </div>
                 ) : (
                   <div className="rounded-lg border border-dashed border-[#3662B2]/25 bg-white py-5 text-center text-xs text-slate-500">
-                    Sin fotos personalizadas (el mapa mostrará las 3 láminas ilustrativas por defecto).
+                    Sin fotos personalizadas (el mapa mostrará las 3 láminas
+                    ilustrativas por defecto).
                   </div>
                 )}
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
-                  Descripción Corta *
+                  Descripción Corta* - ¡Panel Lateral!
                 </label>
                 <input
                   type="text"
                   value={form.descripcion_corta}
-                  onChange={(e) => setForm({ ...form, descripcion_corta: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, descripcion_corta: e.target.value })
+                  }
                   className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
                   required
                 />
@@ -1764,7 +2664,8 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                         Audioguía del Hito (Opcional)
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Si lo dejas vacío, el hito no mostrará reproductor de audioguía en el mapa.
+                        Si lo dejas vacío, el hito no mostrará reproductor de
+                        audioguía en el mapa.
                       </p>
                     </div>
 
@@ -1782,7 +2683,13 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                       {form.audio_url && (
                         <button
                           type="button"
-                          onClick={() => setForm({ ...form, audio_url: "", audio_titulo: "" })}
+                          onClick={() =>
+                            setForm({
+                              ...form,
+                              audio_url: "",
+                              audio_titulo: "",
+                            })
+                          }
                           className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-100"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1796,28 +2703,38 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                     <input
                       type="text"
                       value={form.audio_titulo}
-                      onChange={(e) => setForm({ ...form, audio_titulo: e.target.value })}
+                      onChange={(e) =>
+                        setForm({ ...form, audio_titulo: e.target.value })
+                      }
                       placeholder="Título del audio (ej: Audioguía de Sala)"
                       className="w-full rounded-lg border border-[#3662B2]/20 bg-white px-3 py-1.5 text-xs text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
                     />
                     <input
                       type="text"
                       value={form.audio_url}
-                      onChange={(e) => setForm({ ...form, audio_url: e.target.value })}
-                      placeholder="O pega ruta / URL del audio (/audios/hito.mp3 o https://...)"
+                      onChange={(e) =>
+                        setForm({ ...form, audio_url: e.target.value })
+                      }
+                      placeholder="Subir Audio"
                       className="w-full rounded-lg border border-[#3662B2]/20 bg-white px-3 py-1.5 text-xs text-[#1e3a5f] placeholder-slate-400 focus:border-[#00B2E6] focus:outline-none"
                     />
                   </div>
 
                   {form.audio_url && (
-                    <audio controls src={form.audio_url} className="h-9 w-full rounded-lg" />
+                    <audio
+                      controls
+                      src={form.audio_url}
+                      className="h-9 w-full rounded-lg"
+                    />
                   )}
                 </div>
 
                 <textarea
                   rows={3}
                   value={form.contenido_didactico}
-                  onChange={(e) => setForm({ ...form, contenido_didactico: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, contenido_didactico: e.target.value })
+                  }
                   className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f] focus:border-[#00B2E6] focus:bg-white focus:outline-none"
                   required
                 />
@@ -1831,7 +2748,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                   <input
                     type="text"
                     value={form.horario_acceso}
-                    onChange={(e) => setForm({ ...form, horario_acceso: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, horario_acceso: e.target.value })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
                   />
                 </div>
@@ -1842,34 +2761,52 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                   </label>
                   <select
                     value={form.estado_ruta}
-                    onChange={(e) => setForm({ ...form, estado_ruta: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, estado_ruta: e.target.value })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 text-sm text-[#1e3a5f]"
                   >
-                    <option value="Habilitado Todo el Año">Habilitado Todo el Año</option>
-                    <option value="Abierto en Temporada Estival">Abierto en Temporada Estival</option>
-                    <option value="Acceso Guiado / Delegaciones">Acceso Guiado / Delegaciones</option>
-                    <option value="En Mantención Temporal">En Mantención Temporal</option>
+                    <option value="Habilitado Todo el Año">
+                      Habilitado Todo el Año
+                    </option>
+                    <option value="Abierto en Temporada Estival">
+                      Abierto en Temporada Estival
+                    </option>
+                    <option value="Acceso Guiado / Delegaciones">
+                      Acceso Guiado / Delegaciones
+                    </option>
+                    <option value="En Mantención Temporal">
+                      En Mantención Temporal
+                    </option>
                   </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Longitud</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Longitud
+                  </label>
                   <input
                     type="text"
                     value={form.longitud}
-                    onChange={(e) => setForm({ ...form, longitud: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, longitud: e.target.value })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 font-mono text-sm text-[#1e3a5f]"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">Latitud</label>
+                  <label className="mb-1 block text-xs font-semibold text-[#1e3a5f]">
+                    Latitud
+                  </label>
                   <input
                     type="text"
                     value={form.latitud}
-                    onChange={(e) => setForm({ ...form, latitud: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, latitud: e.target.value })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 font-mono text-sm text-[#1e3a5f]"
                   />
                 </div>
@@ -1881,7 +2818,9 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
                   <input
                     type="text"
                     value={form.modelo_3d}
-                    onChange={(e) => setForm({ ...form, modelo_3d: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, modelo_3d: e.target.value })
+                    }
                     className="w-full rounded-xl border border-[#3662B2]/20 bg-[#DFE8F1] px-3 py-2 font-mono text-xs text-[#1e3a5f]"
                     placeholder="/uploads/modelos/..."
                   />
@@ -1904,7 +2843,10 @@ const handleGuardarCategoria = (e: React.FormEvent) => {
               <div className="flex items-center justify-end gap-3 border-t border-[#3662B2]/25 pt-4">
                 <button
                   type="button"
-                  onClick={() => setModalAbierto(false)}
+                  onClick={() => {
+                    setMostrarEmojis(false);
+                    setModalAbierto(false);
+                  }}
                   className="cursor-pointer rounded-xl border border-[#3662B2]/25 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-[#DFE8F1] hover:text-[#1e3a5f]"
                 >
                   Cancelar

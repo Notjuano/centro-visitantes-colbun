@@ -1,12 +1,35 @@
 "use client";
 
+import {
+  PORTADA_DEFAULT,
+  type ConfiguracionPortada,
+} from "@/types/mapaConfig";
+
 interface PortadaAngosturaProps {
   onIniciar: () => void;
+  totalHitos?: number;
+  portada?: ConfiguracionPortada | null;
 }
 
 export default function PortadaAngostura({
   onIniciar,
+  totalHitos,
+  portada,
 }: PortadaAngosturaProps) {
+  const cfg: ConfiguracionPortada = portada
+    ? { ...PORTADA_DEFAULT, ...portada }
+    : PORTADA_DEFAULT;
+
+  const sufijoHitos = cfg.chip_central_sufijo || "Hitos Territoriales";
+  const textoCantidadHitos =
+    typeof totalHitos === "number"
+      ? `${totalHitos} ${
+          totalHitos === 1 && sufijoHitos.toLowerCase() === "hitos territoriales"
+            ? "Hito Territorial"
+            : sufijoHitos
+        }`
+      : sufijoHitos;
+
   return (
     <div className="absolute inset-0 z-30 flex flex-col items-center justify-between py-10 md:py-14 px-4 md:px-6 pointer-events-auto animate-in fade-in duration-500">
       {/* Animaciones suaves de invitación táctil */}
@@ -38,7 +61,7 @@ export default function PortadaAngostura({
           <span className="w-2 h-2 rounded-full bg-[#FF8031]" />
         </span>
         <span className="text-[10px] md:text-xs uppercase tracking-[0.24em] text-[#3662B2] font-extrabold">
-          COLBÚN S.A. • CENTRO DE VISITANTES
+          {cfg.badge_superior}
         </span>
       </div>
 
@@ -54,14 +77,14 @@ export default function PortadaAngostura({
 
         {/* Eyebrow en Azul Primario Colbún */}
         <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/95 text-[#00B2E6] text-[10px] md:text-xs font-extrabold uppercase tracking-[0.26em] shadow-[0_6px_20px_rgba(22,54,112,0.28)] mb-4">
-          EXPLORA Y DESCUBRE
+          {cfg.eyebrow}
         </span>
 
         {/* Título monumental en Montserrat ExtraBold */}
         <h1 className="text-4xl sm:text-6xl md:text-7xl lg:text-8xl font-extrabold uppercase tracking-[0.04em] text-white leading-[1.02] drop-shadow-[0_8px_28px_rgba(16,38,84,0.75)]">
-          ANGOSTURA
+          {cfg.titulo_principal}
           <span className="block text-2xl sm:text-4xl md:text-5xl lg:text-6xl tracking-[0.14em] text-[#E6F8FE] mt-1">
-            DEL BIOBÍO
+            {cfg.subtitulo}
           </span>
         </h1>
 
@@ -80,17 +103,17 @@ export default function PortadaAngostura({
         <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 px-5 py-2 rounded-full bg-[#3662B2]/75 backdrop-blur-md border border-white/30 text-[11px] md:text-xs font-semibold uppercase tracking-[0.16em] text-white shadow-[0_8px_24px_rgba(16,38,84,0.3)]">
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#00B2E6]" />
-            Mapa Interactivo 3D
+            {cfg.chip_izquierdo}
           </span>
           <span className="text-white/40">•</span>
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#8ABB2F]" />
-            12 Hitos Territoriales
+            {textoCantidadHitos}
           </span>
           <span className="text-white/40 hidden sm:inline">•</span>
           <span className="hidden sm:flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#FFCD00]" />
-            Quilaco y Santa Bárbara
+            {cfg.chip_derecho}
           </span>
         </div>
       </div>
@@ -115,14 +138,14 @@ export default function PortadaAngostura({
               animation: "botonBrillo 3.6s ease-in-out infinite",
             }}
           />
-          <span className="relative z-10">COMIENZA A EXPLORAR</span>
+          <span className="relative z-10">{cfg.texto_boton}</span>
           <span className="relative z-10 text-lg leading-none transition-transform duration-300 group-hover:translate-x-1.5">
             →
           </span>
         </button>
 
         <span className="text-[10px] md:text-[11px] font-bold uppercase tracking-[0.22em] text-white/90 drop-shadow-[0_2px_6px_rgba(16,38,84,0.85)]">
-          Toca para iniciar el recorrido
+          {cfg.texto_ayuda_boton}
         </span>
       </div>
     </div>
