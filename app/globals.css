@@ -3,21 +3,42 @@
 @tailwind utilities;
 
 :root {
-  --font-display: "Space Grotesk", sans-serif;
-  --font-body: "Inter", sans-serif;
+  /* Tipografía corporativa Colbún (mantiene compatibilidad con font-display y font-body) */
+  --font-display: var(--font-montserrat), "Montserrat", Arial, sans-serif;
+  --font-body: var(--font-montserrat), "Montserrat", Arial, sans-serif;
+
+  /* Colores primarios Colbún */
+  --colbun-azul: #00B2E6;
+  --colbun-verde: #8ABB2F;
+  --colbun-naranja: #FF8031;
+  --colbun-gris: #706F6F;
+
+  /* Colores secundarios Colbún */
+  --colbun-azul-oscuro: #3662B2;
+  --colbun-amarillo: #FFCD00;
+
+  /* Degradados lineales corporativos en 45° */
+  --colbun-grad-azul-verde: linear-gradient(45deg, #00B2E6 0%, #8ABB2F 100%);
+  --colbun-grad-verde-amarillo: linear-gradient(45deg, #8ABB2F 0%, #FFCD00 100%);
+  --colbun-grad-naranja-amarillo: linear-gradient(45deg, #FF8031 0%, #FFCD00 100%);
+  --colbun-grad-azul: linear-gradient(45deg, #3662B2 0%, #00B2E6 100%);
 }
 
-* {
+html {
   scroll-behavior: smooth;
 }
 
 body {
-  @apply bg-mist-50 text-basalt-900 font-body antialiased;
+  font-family: var(--font-body);
+  background-color: #ffffff;
+  color: #706F6F;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Foco visible consistente para accesibilidad WCAG 2.1 (2.4.7) */
+/* Foco visible consistente para accesibilidad WCAG 2.1 (2.4.7) con Azul Colbún */
 :focus-visible {
-  outline: 3px solid theme("colors.cauce.500");
+  outline: 3px solid #00B2E6;
   outline-offset: 2px;
 }
 
@@ -33,7 +54,7 @@ body {
 }
 
 .skip-link {
-  @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-basalt-950 focus:text-mist-50 focus:px-4 focus:py-2;
+  @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#3662B2] focus:text-white focus:font-bold focus:px-4 focus:py-2 focus:rounded-lg;
 }
 
 /* ---------------------------------------------------------------------------
@@ -83,7 +104,7 @@ body {
 
 .cauce-brillo {
   stroke-dasharray: 3 40;
-  filter: drop-shadow(0 0 3px rgba(99, 242, 223, 0.55));
+  filter: drop-shadow(0 0 3px rgba(0, 178, 230, 0.6));
   animation: cauce-brillo 2.6s linear infinite;
 }
 
@@ -110,14 +131,26 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   Superficies y lenguaje de movimiento
+   Superficies corporativas Colbún y lenguaje de movimiento
 --------------------------------------------------------------------------- */
 .glass {
-  background-color: rgba(9, 24, 30, 0.55);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
+  background-color: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  border: 1px solid rgba(0, 178, 230, 0.24);
+  box-shadow: 0 14px 36px rgba(54, 98, 178, 0.14);
+}
+
+.colbun-grad-principal {
+  background-image: var(--colbun-grad-azul);
+}
+
+.colbun-grad-energia {
+  background-image: var(--colbun-grad-azul-verde);
+}
+
+.colbun-grad-destacado {
+  background-image: var(--colbun-grad-naranja-amarillo);
 }
 
 .aurora {
@@ -270,7 +303,7 @@ body {
   background: linear-gradient(
     100deg,
     transparent 20%,
-    rgba(255, 255, 255, 0.28) 50%,
+    rgba(255, 255, 255, 0.35) 50%,
     transparent 80%
   );
   animation: brillo 2.8s ease-in-out infinite;
@@ -279,8 +312,8 @@ body {
 
 .rejilla-territorio {
   background-image:
-    linear-gradient(rgba(63, 214, 196, 0.14) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(63, 214, 196, 0.14) 1px, transparent 1px);
+    linear-gradient(rgba(0, 178, 230, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 178, 230, 0.14) 1px, transparent 1px);
   background-size: 46px 46px;
 }
 

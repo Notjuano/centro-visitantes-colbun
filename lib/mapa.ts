@@ -92,11 +92,8 @@ export type PuntoInteres = {
   resumen: string;
   contenido: string;
   capa: CapaId;
-  /** Lugar o comuna de referencia donde se ubica el punto. */
   lugar: string;
-  /** Latitud geográfica real dentro de la Región del Bío Bío. */
   latitud: number;
-  /** Longitud geográfica real dentro de la Región del Bío Bío. */
   longitud: number;
   icono: IconoMapa;
   color: string;
@@ -104,6 +101,18 @@ export type PuntoInteres = {
   galeria: string[];
   audioUrl: string;
   duracionAudio: string;
+  // Campos extra del backoffice / mapa de Angostura
+  sector?: string;
+  horarioAcceso?: string;
+  estadoRuta?: string;
+  audioTitulo?: string;
+  modelo3d?: string;
+  imagenesCompletas?: Array<{
+    url: string;
+    titulo: string;
+    descripcion: string;
+    audio_url: string;
+  }>;
 };
 
 export const PUNTOS_INTERES: PuntoInteres[] = [
